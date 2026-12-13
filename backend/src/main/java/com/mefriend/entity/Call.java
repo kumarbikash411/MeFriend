@@ -39,7 +39,7 @@ public class Call {
     @Enumerated(EnumType.STRING)
     private CallStatus status = CallStatus.INITIATED;
 
-    @Column(nullable = false)
+    @Column(name = "is_free_call", nullable = false)
     private Boolean isFreCall = false;
 
     @Column(nullable = false)
