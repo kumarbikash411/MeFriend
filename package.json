@@ -1,4 +1,8 @@
 {
+  "main": "MockAPIServer-PostgreSQL.js",
+  "scripts": {
+    "start": "node MockAPIServer-PostgreSQL.js"
+  },
   "dependencies": {
     "dotenv": "^18.0.10",
     "pg": "^8.23.1"
