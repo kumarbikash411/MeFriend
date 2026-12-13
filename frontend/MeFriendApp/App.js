@@ -1,0 +1,1771 @@
+import React, { useState, useEffect } from 'react';
+import { StyleSheet, Text, View, TouchableOpacity, TextInput, ScrollView, Alert, Image, FlatList, SafeAreaView, Dimensions, StatusBar } from 'react-native';
+
+const API_URL = 'http://localhost:8080/api/v1';
+const { width } = Dimensions.get('window');
+
+// Color Scheme - Modern & Beautiful
+const Colors = {
+  primary: '#1a1a3e', // Navy blue
+  secondary: '#ffc107', // Golden yellow
+  accent: '#00d4ff', // Cyan
+  success: '#4caf50',
+  danger: '#ff5252',
+  light: '#f5f5f5',
+  white: '#ffffff',
+  gray: '#9e9e9e',
+  darkGray: '#424242',
+  softBg: '#f8f9fa',
+  purple: '#6a5acd',
+  pink: '#ff69b4',
+};
+
+export default function App() {
+  const [screen, setScreen] = useState('splash');
+  const [loading, setLoading] = useState(false);
+  const [user, setUser] = useState(null);
+  const [wallet, setWallet] = useState(null);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [dob, setDob] = useState('');
+  const [gender, setGender] = useState('MALE');
+  const [bio, setBio] = useState('');
+  const [users, setUsers] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [onlineUsers, setOnlineUsers] = useState([]);
+  const [coins, setCoins] = useState(0);
+
+  const coinPacks = [
+    { id: 1, coins: 60, price: '₹10', label: 'Starter', emoji: '🌟' },
+    { id: 2, coins: 260, price: '₹40', label: 'Basic', emoji: '⭐' },
+    { id: 3, coins: 700, price: '₹99', label: 'Popular', emoji: '🔥', popular: true },
+    { id: 4, coins: 1500, price: '₹199', label: 'Value', emoji: '💎' },
+    { id: 5, coins: 4000, price: '₹499', label: 'Super', emoji: '👑' },
+    { id: 6, coins: 9000, price: '₹999', label: 'Mega', emoji: '🚀' },
+  ];
+
+  const rooms = [
+    { id: 1, name: 'Music Lovers', category: 'Music', members: 12, online: true, emoji: '🎵' },
+    { id: 2, name: 'Cricket Fans', category: 'Sports', members: 25, online: true, emoji: '🏏' },
+    { id: 3, name: 'Tech Talk', category: 'Tech', members: 18, online: true, emoji: '💻' },
+    { id: 4, name: 'Travel Stories', category: 'Travel', members: 15, online: true, emoji: '✈️' },
+    { id: 5, name: 'Movie Marathon', category: 'Movies', members: 30, online: true, emoji: '🎬' },
+    { id: 6, name: 'Gaming Zone', category: 'Gaming', members: 22, online: true, emoji: '🎮' },
+  ];
+
+  useEffect(() => {
+    checkHealth();
+    setTimeout(() => {
+      if (screen === 'splash') {
+        setScreen('login');
+      }
+    }, 2000);
+  }, []);
+
+  const checkHealth = async () => {
+    try {
+      const response = await fetch(`${API_URL}/health`);
+      await response.json();
+    } catch (error) {
+      console.log('Backend health check', error);
+    }
+  };
+
+  const registerUser = async () => {
+    if (!name || !phone || !dob) {
+      Alert.alert('Error', 'Please fill all fields');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/users/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          phoneNumber: phone,
+          dob,
+          gender,
+          language: 'English',
+          interests: ['Music', 'Sports'],
+          bio: bio || 'Hey! 👋'
+        })
+      });
+
+      if (!response.ok) throw new Error('Registration failed');
+      const newUser = await response.json();
+      setUser(newUser);
+      setName('');
+      setPhone('');
+      setDob('');
+      setBio('');
+      
+      await fetchWallet(newUser.userId);
+      await fetchUsers(newUser.userId);
+      setScreen('dashboard');
+      Alert.alert('Welcome!', `🎉 ${newUser.name}! You got 300 free coins!`);
+    } catch (error) {
+      Alert.alert('Error', error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchWallet = async (userId) => {
+    try {
+      const response = await fetch(`${API_URL}/wallet/${userId}`);
+      const data = await response.json();
+      setWallet(data);
+      setCoins(data.coinBalance);
+    } catch (error) {
+      console.error('Wallet fetch failed:', error);
+    }
+  };
+
+  const fetchUsers = async (userId) => {
+    try {
+      const response = await fetch(`${API_URL}/users`);
+      const data = await response.json();
+      const filtered = data.filter(u => u.userId !== userId).slice(0, 15);
+      setUsers(filtered);
+      setOnlineUsers(filtered.slice(0, 8));
+    } catch (error) {
+      console.error('Users fetch failed:', error);
+    }
+  };
+
+  const initiateCall = async (calleeId, callType = 'AUDIO') => {
+    if (!wallet || wallet.coinBalance < 10) {
+      Alert.alert('Low Coins', '💰 Need more coins to make a call!');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/calls/initiate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          callerId: user.userId,
+          calleeId,
+          callType,
+          status: 'INITIATED'
+        })
+      });
+
+      if (!response.ok) throw new Error('Call failed');
+      const call = await response.json();
+
+      Alert.alert('📞 Call Started', `${callType === 'AUDIO' ? '🎙️ Audio' : '📹 Video'} call started (30 sec)`);
+      
+      setTimeout(async () => {
+        try {
+          await fetch(`${API_URL}/calls/${call.callId}/end`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ durationSeconds: 30 })
+          });
+          await fetchWallet(user.userId);
+          Alert.alert('✅ Call Ended', 'Coins deducted from your wallet');
+        } catch (error) {
+          console.error('Call end error:', error);
+        }
+        setLoading(false);
+      }, 30000);
+    } catch (error) {
+      Alert.alert('Error', error.message);
+      setLoading(false);
+    }
+  };
+
+  const buyCoinPack = async (pack) => {
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/wallet/buy-coins`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: user.userId, packId: pack.id })
+      });
+
+      if (!response.ok) throw new Error('Purchase failed');
+      await fetchWallet(user.userId);
+      Alert.alert('✅ Success!', `You bought ${pack.coins} coins for ${pack.price}!`);
+    } catch (error) {
+      Alert.alert('Error', error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ==================== RENDER SCREENS ====================
+
+  // SPLASH SCREEN - BEAUTIFUL LOGO
+  if (screen === 'splash') {
+    return (
+      <SafeAreaView style={styles.splashContainer}>
+        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+        <View style={styles.splashContent}>
+          <View style={styles.splashLogoWrapper}>
+            <Image
+              source={require('./assets/mefriend-logo.png')}
+              style={styles.splashLogo}
+              resizeMode="contain"
+            />
+          </View>
+          <Text style={styles.splashLoadingText}>Loading your friends...</Text>
+          <View style={styles.splashLoadingBar}>
+            <View style={[styles.splashLoadingProgress, { animation: 'pulse' }]} />
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // LOGIN SCREEN
+  if (screen === 'login') {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="dark-content" />
+        <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+          <View style={styles.headerSection}>
+            <Image
+              source={require('./assets/mefriend-logo.png')}
+              style={styles.headerLogo}
+              resizeMode="contain"
+            />
+            <Text style={styles.headerSubtitle}>Connect with amazing people</Text>
+          </View>
+
+          <View style={styles.formCard}>
+            <Text style={styles.formTitle}>Create Your Profile</Text>
+            
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>👤 Full Name</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Enter your name"
+                value={name}
+                onChangeText={setName}
+                placeholderTextColor={Colors.gray}
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>📱 Phone Number</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Enter phone number"
+                value={phone}
+                onChangeText={setPhone}
+                keyboardType="phone-pad"
+                placeholderTextColor={Colors.gray}
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>📅 Date of Birth (YYYY-MM-DD)</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="1998-05-15"
+                value={dob}
+                onChangeText={setDob}
+                placeholderTextColor={Colors.gray}
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>⚡ Gender</Text>
+              <View style={styles.genderRow}>
+                {['MALE', 'FEMALE', 'OTHER'].map(g => (
+                  <TouchableOpacity
+                    key={g}
+                    style={[styles.genderBtn, gender === g && styles.genderBtnActive]}
+                    onPress={() => setGender(g)}
+                  >
+                    <Text style={[styles.genderBtnText, gender === g && styles.genderBtnTextActive]}>
+                      {g === 'MALE' ? '👨' : g === 'FEMALE' ? '👩' : '🤷'}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>✍️ Bio (Optional)</Text>
+              <TextInput
+                style={[styles.input, { height: 80 }]}
+                placeholder="Tell us about yourself..."
+                value={bio}
+                onChangeText={setBio}
+                multiline
+                placeholderTextColor={Colors.gray}
+              />
+            </View>
+
+            <TouchableOpacity
+              style={[styles.primaryBtn, loading && styles.buttonDisabled]}
+              onPress={registerUser}
+              disabled={loading}
+            >
+              <Text style={styles.primaryBtnText}>{loading ? '⏳ Creating...' : '✨ Create Account'}</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  // DASHBOARD SCREEN
+  if (screen === 'dashboard' && user && wallet) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+        <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+          {/* Header */}
+          <View style={styles.dashHeader}>
+            <View>
+              <Text style={styles.greeting}>Hi, {user.name.split(' ')[0]} 👋</Text>
+              <Text style={styles.coinsDisplay}>💰 {wallet.coinBalance} Coins</Text>
+            </View>
+            <TouchableOpacity onPress={() => setScreen('profile')} style={styles.profileAvatar}>
+              <Text style={styles.avatarText}>👤</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Quick Actions */}
+          <View style={styles.quickActions}>
+            <TouchableOpacity style={styles.actionBtn} onPress={() => setScreen('messages')}>
+              <Text style={styles.actionEmoji}>💬</Text>
+              <Text style={styles.actionLabel}>Messages</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.actionBtn} onPress={() => setScreen('rooms')}>
+              <Text style={styles.actionEmoji}>🎤</Text>
+              <Text style={styles.actionLabel}>Rooms</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.actionBtn} onPress={() => setScreen('shop')}>
+              <Text style={styles.actionEmoji}>💳</Text>
+              <Text style={styles.actionLabel}>Buy Coins</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Online Friends Section */}
+          <View style={styles.sectionContainer}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>🟢 Online Now</Text>
+              <TouchableOpacity onPress={() => setScreen('friends')}>
+                <Text style={styles.seeAllBtn}>See All →</Text>
+              </TouchableOpacity>
+            </View>
+
+            <FlatList
+              data={onlineUsers}
+              horizontal
+              scrollEnabled
+              showsHorizontalScrollIndicator={false}
+              keyExtractor={(item) => item.userId?.toString()}
+              renderItem={({ item }) => (
+                <View style={styles.friendCard}>
+                  <Text style={styles.friendAvatar}>{gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                  <Text style={styles.friendName} numberOfLines={1}>{item.name?.split(' ')[0]}</Text>
+                  <Text style={styles.friendAge}>{item.age}y</Text>
+                  <View style={styles.friendActions}>
+                    <TouchableOpacity
+                      style={styles.callIconSmall}
+                      onPress={() => initiateCall(item.userId, 'AUDIO')}
+                      disabled={loading}
+                    >
+                      <Text style={styles.callIconText}>📞</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.callIconSmall}
+                      onPress={() => initiateCall(item.userId, 'VIDEO')}
+                      disabled={loading}
+                    >
+                      <Text style={styles.callIconText}>📹</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+            />
+          </View>
+
+          {/* Suggested Friends */}
+          <View style={styles.sectionContainer}>
+            <Text style={styles.sectionTitle}>✨ Suggested for You</Text>
+            {users.slice(0, 3).map((friend) => (
+              <View key={friend.userId} style={styles.suggestedCard}>
+                <Text style={styles.suggestedAvatar}>{gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                <View style={styles.suggestedInfo}>
+                  <Text style={styles.suggestedName}>{friend.name}</Text>
+                  <Text style={styles.suggestedMeta}>{friend.interests?.join(', ')}</Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.addBtn}
+                  onPress={() => initiateCall(friend.userId, 'AUDIO')}
+                  disabled={loading}
+                >
+                  <Text style={styles.addBtnText}>Call</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+
+        {/* Bottom Navigation */}
+        <View style={styles.bottomNav}>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('dashboard')}>
+            <Text style={styles.navIcon}>🏠</Text>
+            <Text style={styles.navLabel}>Home</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('friends')}>
+            <Text style={styles.navIcon}>👥</Text>
+            <Text style={styles.navLabel}>Friends</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('rooms')}>
+            <Text style={styles.navIcon}>🎤</Text>
+            <Text style={styles.navLabel}>Rooms</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('messages')}>
+            <Text style={styles.navIcon}>💬</Text>
+            <Text style={styles.navLabel}>Messages</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('shop')}>
+            <Text style={styles.navIcon}>🏪</Text>
+            <Text style={styles.navLabel}>Shop</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+
+  // FRIENDS SCREEN
+  if (screen === 'friends' && user) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+        <View style={styles.screenHeader}>
+          <TouchableOpacity onPress={() => setScreen('dashboard')}>
+            <Text style={styles.backArrow}>← Back</Text>
+          </TouchableOpacity>
+          <Text style={styles.screenTitle}>Find Friends</Text>
+          <View style={{ width: 30 }} />
+        </View>
+
+        <View style={styles.searchBar}>
+          <Text style={styles.searchIcon}>🔍</Text>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search friends..."
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholderTextColor={Colors.gray}
+          />
+        </View>
+
+        <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+          <View style={styles.tabContainer}>
+            <TouchableOpacity style={styles.activeTab}>
+              <Text style={styles.activeTabText}>Discover</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.inactiveTab}>
+              <Text style={styles.inactiveTabText}>Following</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.inactiveTab}>
+              <Text style={styles.inactiveTabText}>Requests</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.sectionContainer}>
+            <Text style={styles.sectionTitle}>Available to Talk</Text>
+            {users.map((friend) => (
+              <View key={friend.userId} style={styles.friendRow}>
+                <View style={styles.friendRowLeft}>
+                  <Text style={styles.friendRowAvatar}>{gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                  <View style={styles.friendRowInfo}>
+                    <Text style={styles.friendRowName}>{friend.name}</Text>
+                    <Text style={styles.friendRowMeta}>
+                      {friend.interests?.slice(0, 2).join(', ')} • Online
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.friendRowActions}>
+                  <TouchableOpacity
+                    style={styles.callBtn}
+                    onPress={() => initiateCall(friend.userId, 'AUDIO')}
+                    disabled={loading}
+                  >
+                    <Text style={styles.callBtnIcon}>📞</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.callBtn}
+                    onPress={() => initiateCall(friend.userId, 'VIDEO')}
+                    disabled={loading}
+                  >
+                    <Text style={styles.callBtnIcon}>📹</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+
+        {/* Bottom Nav */}
+        <View style={styles.bottomNav}>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('dashboard')}>
+            <Text style={styles.navIcon}>🏠</Text>
+            <Text style={styles.navLabel}>Home</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.navItem, styles.navItemActive]} onPress={() => setScreen('friends')}>
+            <Text style={styles.navIcon}>👥</Text>
+            <Text style={[styles.navLabel, styles.navLabelActive]}>Friends</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('rooms')}>
+            <Text style={styles.navIcon}>🎤</Text>
+            <Text style={styles.navLabel}>Rooms</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('messages')}>
+            <Text style={styles.navIcon}>💬</Text>
+            <Text style={styles.navLabel}>Messages</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('shop')}>
+            <Text style={styles.navIcon}>🏪</Text>
+            <Text style={styles.navLabel}>Shop</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // ROOMS SCREEN
+  if (screen === 'rooms' && user) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+        <View style={styles.screenHeader}>
+          <TouchableOpacity onPress={() => setScreen('dashboard')}>
+            <Text style={styles.backArrow}>← Back</Text>
+          </TouchableOpacity>
+          <Text style={styles.screenTitle}>Room Friend</Text>
+          <TouchableOpacity style={styles.startRoomBtn}>
+            <Text style={styles.startRoomBtnText}>+ Start</Text>
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+          <View style={styles.categoryContainer}>
+            <TouchableOpacity style={styles.categoryBadge}>
+              <Text>🎯 For You</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.categoryBadge}>
+              <Text>🏏 Sports</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.categoryBadge}>
+              <Text>🏏 Cricket</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.categoryBadge}>
+              <Text>💻 Tech</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.categoryBadge}>
+              <Text>🎵 Music</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.categoryBadge}>
+              <Text>✈️ Travel</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.sectionContainer}>
+            <Text style={styles.sectionTitle}>Live Rooms</Text>
+            {rooms.map((room) => (
+              <View key={room.id} style={styles.roomCard}>
+                <View style={styles.roomHeader}>
+                  <Text style={styles.roomEmoji}>{room.emoji}</Text>
+                  <View style={styles.roomInfo}>
+                    <Text style={styles.roomName}>{room.name}</Text>
+                    <Text style={styles.roomMembers}>👥 {room.members} members</Text>
+                  </View>
+                  <TouchableOpacity style={styles.joinBtn}>
+                    <Text style={styles.joinBtnText}>Join</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+
+        {/* Bottom Nav */}
+        <View style={styles.bottomNav}>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('dashboard')}>
+            <Text style={styles.navIcon}>🏠</Text>
+            <Text style={styles.navLabel}>Home</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('friends')}>
+            <Text style={styles.navIcon}>👥</Text>
+            <Text style={styles.navLabel}>Friends</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.navItem, styles.navItemActive]} onPress={() => setScreen('rooms')}>
+            <Text style={styles.navIcon}>🎤</Text>
+            <Text style={[styles.navLabel, styles.navLabelActive]}>Rooms</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('messages')}>
+            <Text style={styles.navIcon}>💬</Text>
+            <Text style={styles.navLabel}>Messages</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('shop')}>
+            <Text style={styles.navIcon}>🏪</Text>
+            <Text style={styles.navLabel}>Shop</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // MESSAGES SCREEN
+  if (screen === 'messages' && user) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+        <View style={styles.screenHeader}>
+          <TouchableOpacity onPress={() => setScreen('dashboard')}>
+            <Text style={styles.backArrow}>← Back</Text>
+          </TouchableOpacity>
+          <Text style={styles.screenTitle}>Messages</Text>
+          <View style={{ width: 30 }} />
+        </View>
+
+        <View style={styles.searchBar}>
+          <Text style={styles.searchIcon}>🔍</Text>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search chats..."
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholderTextColor={Colors.gray}
+          />
+        </View>
+
+        <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+          <View style={styles.sectionContainer}>
+            {users.slice(0, 10).map((friend) => (
+              <TouchableOpacity key={friend.userId} style={styles.chatCard}>
+                <View style={styles.chatCardLeft}>
+                  <Text style={styles.chatAvatar}>{gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                  <View style={styles.chatInfo}>
+                    <Text style={styles.chatName}>{friend.name}</Text>
+                    <Text style={styles.chatPreview} numberOfLines={1}>
+                      {friend.bio || 'Hey! 👋'}
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.chatCardRight}>
+                  <Text style={styles.chatTime}>2:30 PM</Text>
+                  <View style={styles.unreadBadge}>
+                    <Text style={styles.unreadText}>1</Text>
+                  </View>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </ScrollView>
+
+        {/* Bottom Nav */}
+        <View style={styles.bottomNav}>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('dashboard')}>
+            <Text style={styles.navIcon}>🏠</Text>
+            <Text style={styles.navLabel}>Home</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('friends')}>
+            <Text style={styles.navIcon}>👥</Text>
+            <Text style={styles.navLabel}>Friends</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('rooms')}>
+            <Text style={styles.navIcon}>🎤</Text>
+            <Text style={styles.navLabel}>Rooms</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.navItem, styles.navItemActive]} onPress={() => setScreen('messages')}>
+            <Text style={styles.navIcon}>💬</Text>
+            <Text style={[styles.navLabel, styles.navLabelActive]}>Messages</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('shop')}>
+            <Text style={styles.navIcon}>🏪</Text>
+            <Text style={styles.navLabel}>Shop</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // PROFILE SCREEN
+  if (screen === 'profile' && user && wallet) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+        <View style={styles.screenHeader}>
+          <TouchableOpacity onPress={() => setScreen('dashboard')}>
+            <Text style={styles.backArrow}>← Back</Text>
+          </TouchableOpacity>
+          <Text style={styles.screenTitle}>My Profile</Text>
+          <TouchableOpacity style={styles.editBtn}>
+            <Text style={styles.editBtnText}>Edit</Text>
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+          {/* Profile Header */}
+          <View style={styles.profileContainer}>
+            <View style={styles.profilePhotoContainer}>
+              <View style={styles.profilePhoto}>
+                <Text style={styles.profilePhotoText}>{gender === 'FEMALE' ? '👩' : '👨'}</Text>
+              </View>
+              <View style={styles.verifiedBadge}>
+                <Text style={styles.verifiedBadgeText}>✓</Text>
+              </View>
+            </View>
+            <Text style={styles.profileName}>{user.name}</Text>
+            <Text style={styles.profileAge}>{user.age} years • {gender.charAt(0) + gender.slice(1).toLowerCase()}</Text>
+            <Text style={styles.profileBio}>{user.bio || 'Hey! 👋'}</Text>
+          </View>
+
+          {/* Stats */}
+          <View style={styles.statsContainer}>
+            <View style={styles.statBox}>
+              <Text style={styles.statValue}>₹{wallet.coinBalance}</Text>
+              <Text style={styles.statLabel}>Coins</Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text style={styles.statValue}>1.2K</Text>
+              <Text style={styles.statLabel}>Followers</Text>
+            </View>
+            <View style={styles.statBox}>
+              <Text style={styles.statValue}>312</Text>
+              <Text style={styles.statLabel}>Following</Text>
+            </View>
+          </View>
+
+          {/* Interests */}
+          <View style={styles.sectionContainer}>
+            <Text style={styles.sectionTitle}>Interests</Text>
+            <View style={styles.tagsContainer}>
+              {['Music', 'Sports', 'Travel', 'Movies', 'Gaming', 'Reading'].map((interest, idx) => (
+                <View key={idx} style={styles.tag}>
+                  <Text style={styles.tagText}>{interest}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {/* Languages */}
+          <View style={styles.sectionContainer}>
+            <Text style={styles.sectionTitle}>Languages</Text>
+            <View style={styles.tagsContainer}>
+              {['English', 'Hindi', 'Spanish'].map((lang, idx) => (
+                <View key={idx} style={styles.tag}>
+                  <Text style={styles.tagText}>{lang}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {/* Action Buttons */}
+          <View style={styles.actionButtonsContainer}>
+            <TouchableOpacity style={styles.actionButtonSecondary}>
+              <Text style={styles.actionButtonSecondaryText}>📸 Change Photo</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.actionButtonSecondary}>
+              <Text style={styles.actionButtonSecondaryText}>🔐 Privacy Settings</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.actionButtonDanger}>
+              <Text style={styles.actionButtonDangerText}>🚪 Logout</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  // SHOP SCREEN
+  if (screen === 'shop' && user && wallet) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+        <View style={styles.screenHeader}>
+          <TouchableOpacity onPress={() => setScreen('dashboard')}>
+            <Text style={styles.backArrow}>← Back</Text>
+          </TouchableOpacity>
+          <Text style={styles.screenTitle}>Shop</Text>
+          <View style={{ width: 30 }} />
+        </View>
+
+        {/* Wallet Display */}
+        <View style={styles.walletDisplay}>
+          <Text style={styles.walletLabel}>💰 Your Balance</Text>
+          <Text style={styles.walletAmount}>{wallet.coinBalance}</Text>
+          <Text style={styles.walletSubtext}>coins available</Text>
+        </View>
+
+        <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+          {/* Coin Packs Grid */}
+          <View style={styles.coinsGrid}>
+            {coinPacks.map((pack) => (
+              <TouchableOpacity
+                key={pack.id}
+                style={[
+                  styles.coinPackCard,
+                  pack.popular && styles.coinPackCardPopular
+                ]}
+                onPress={() => buyCoinPack(pack)}
+                disabled={loading}
+              >
+                {pack.popular && (
+                  <View style={styles.popularBadge}>
+                    <Text style={styles.popularBadgeText}>Most Popular</Text>
+                  </View>
+                )}
+                <Text style={styles.packEmoji}>{pack.emoji}</Text>
+                <Text style={styles.packCoins}>{pack.coins}</Text>
+                <Text style={styles.packLabel}>Coins</Text>
+                <View style={styles.packPriceContainer}>
+                  <Text style={styles.packPrice}>{pack.price}</Text>
+                </View>
+                <TouchableOpacity
+                  style={pack.popular ? styles.buyBtnPopular : styles.buyBtn}
+                  disabled={loading}
+                >
+                  <Text style={pack.popular ? styles.buyBtnTextPopular : styles.buyBtnText}>Buy</Text>
+                </TouchableOpacity>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* Info Section */}
+          <View style={styles.infoContainer}>
+            <Text style={styles.infoTitle}>💡 How to earn coins?</Text>
+            <Text style={styles.infoText}>• Daily login bonus: 5 coins/day</Text>
+            <Text style={styles.infoText}>• Refer friends: 50 coins per friend</Text>
+            <Text style={styles.infoText}>• Complete profile: 10 coins</Text>
+            <Text style={styles.infoText}>• Watch ads: 1 coin per video</Text>
+          </View>
+        </ScrollView>
+
+        {/* Bottom Nav */}
+        <View style={styles.bottomNav}>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('dashboard')}>
+            <Text style={styles.navIcon}>🏠</Text>
+            <Text style={styles.navLabel}>Home</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('friends')}>
+            <Text style={styles.navIcon}>👥</Text>
+            <Text style={styles.navLabel}>Friends</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('rooms')}>
+            <Text style={styles.navIcon}>🎤</Text>
+            <Text style={styles.navLabel}>Rooms</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('messages')}>
+            <Text style={styles.navIcon}>💬</Text>
+            <Text style={styles.navLabel}>Messages</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.navItem, styles.navItemActive]} onPress={() => setScreen('shop')}>
+            <Text style={styles.navIcon}>🏪</Text>
+            <Text style={[styles.navLabel, styles.navLabelActive]}>Shop</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <Text>Loading...</Text>
+    </SafeAreaView>
+  );
+}
+
+
+const styles = StyleSheet.create({
+  // ==================== CONTAINERS ====================
+  container: {
+    flex: 1,
+    backgroundColor: Colors.softBg,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  
+  // ==================== SPLASH SCREEN ====================
+  splashContainer: {
+    flex: 1,
+    backgroundColor: Colors.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  splashContent: {
+    alignItems: 'center',
+  },
+  splashLogoWrapper: {
+    width: 280,
+    height: 280,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 40,
+  },
+  splashLogo: {
+    width: '100%',
+    height: '100%',
+  },
+  splashLoadingText: {
+    fontSize: 16,
+    color: Colors.accent,
+    marginBottom: 20,
+    fontWeight: '600',
+  },
+  splashLoadingBar: {
+    width: 120,
+    height: 4,
+    backgroundColor: Colors.accent,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  splashLoadingProgress: {
+    width: '50%',
+    height: '100%',
+    backgroundColor: Colors.secondary,
+  },
+  logoContainer: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: Colors.secondary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  logoEmoji: {
+    fontSize: 60,
+  },
+  splashTitle: {
+    fontSize: 42,
+    fontWeight: 'bold',
+    color: Colors.white,
+    marginBottom: 10,
+  },
+  splashSubtitle: {
+    fontSize: 16,
+    color: Colors.accent,
+    marginBottom: 40,
+  },
+  splashIcons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  splashIcon: {
+    fontSize: 32,
+  },
+
+  // ==================== LOGIN SCREEN ====================
+  headerSection: {
+    paddingHorizontal: 20,
+    paddingVertical: 30,
+    backgroundColor: Colors.primary,
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
+    alignItems: 'center',
+  },
+  headerLogo: {
+    width: 200,
+    height: 120,
+    marginBottom: 15,
+  },
+  headerTitle: {
+    fontSize: 16,
+    color: Colors.accent,
+    marginBottom: 5,
+  },
+  appName: {
+    fontSize: 42,
+    fontWeight: 'bold',
+    color: Colors.secondary,
+    marginBottom: 10,
+  },
+  headerSubtitle: {
+    fontSize: 14,
+    color: Colors.light,
+  },
+  formCard: {
+    marginHorizontal: 20,
+    marginTop: 30,
+    backgroundColor: Colors.white,
+    borderRadius: 20,
+    padding: 20,
+    marginBottom: 50,
+  },
+  formTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: Colors.primary,
+    marginBottom: 20,
+  },
+  inputGroup: {
+    marginBottom: 15,
+  },
+  label: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: Colors.darkGray,
+    marginBottom: 8,
+  },
+  input: {
+    backgroundColor: Colors.softBg,
+    borderRadius: 12,
+    paddingHorizontal: 15,
+    paddingVertical: 12,
+    fontSize: 14,
+    color: Colors.primary,
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
+  },
+  genderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  genderBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: Colors.softBg,
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: '#e0e0e0',
+  },
+  genderBtnActive: {
+    backgroundColor: Colors.secondary,
+    borderColor: Colors.secondary,
+  },
+  genderBtnText: {
+    fontSize: 20,
+  },
+  genderBtnTextActive: {
+    color: Colors.primary,
+  },
+  primaryBtn: {
+    backgroundColor: Colors.primary,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginTop: 20,
+  },
+  primaryBtnText: {
+    color: Colors.white,
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  buttonDisabled: {
+    opacity: 0.6,
+  },
+
+  // ==================== DASHBOARD ====================
+  dashHeader: {
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 20,
+    paddingVertical: 20,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottomLeftRadius: 25,
+    borderBottomRightRadius: 25,
+  },
+  greeting: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: Colors.white,
+  },
+  coinsDisplay: {
+    fontSize: 14,
+    color: Colors.secondary,
+    marginTop: 5,
+  },
+  profileAvatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: Colors.secondary,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  avatarText: {
+    fontSize: 24,
+  },
+  quickActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginHorizontal: 20,
+    marginVertical: 20,
+  },
+  actionBtn: {
+    alignItems: 'center',
+    padding: 15,
+    backgroundColor: Colors.white,
+    borderRadius: 15,
+    flex: 1,
+    marginHorizontal: 5,
+  },
+  actionEmoji: {
+    fontSize: 28,
+    marginBottom: 5,
+  },
+  actionLabel: {
+    fontSize: 12,
+    color: Colors.primary,
+    fontWeight: '600',
+  },
+
+  // ==================== FRIEND CARDS ====================
+  friendCard: {
+    backgroundColor: Colors.white,
+    borderRadius: 15,
+    padding: 15,
+    marginRight: 15,
+    marginLeft: 20,
+    width: 130,
+    alignItems: 'center',
+  },
+  friendAvatar: {
+    fontSize: 40,
+    marginBottom: 10,
+  },
+  friendName: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: Colors.primary,
+  },
+  friendAge: {
+    fontSize: 12,
+    color: Colors.gray,
+    marginTop: 2,
+  },
+  friendActions: {
+    flexDirection: 'row',
+    marginTop: 10,
+    gap: 8,
+  },
+  callIconSmall: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.secondary,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  callIconText: {
+    fontSize: 14,
+  },
+
+  // ==================== SECTIONS ====================
+  sectionContainer: {
+    marginHorizontal: 20,
+    marginBottom: 25,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 15,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: Colors.primary,
+  },
+  seeAllBtn: {
+    color: Colors.secondary,
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  
+  // ==================== SUGGESTED CARDS ====================
+  suggestedCard: {
+    flexDirection: 'row',
+    backgroundColor: Colors.white,
+    borderRadius: 15,
+    padding: 15,
+    marginBottom: 10,
+    alignItems: 'center',
+  },
+  suggestedAvatar: {
+    fontSize: 32,
+    marginRight: 15,
+  },
+  suggestedInfo: {
+    flex: 1,
+  },
+  suggestedName: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: Colors.primary,
+  },
+  suggestedMeta: {
+    fontSize: 12,
+    color: Colors.gray,
+    marginTop: 4,
+  },
+  addBtn: {
+    backgroundColor: Colors.secondary,
+    paddingHorizontal: 15,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  addBtnText: {
+    color: Colors.primary,
+    fontWeight: '600',
+    fontSize: 12,
+  },
+
+  // ==================== BOTTOM NAVIGATION ====================
+  bottomNav: {
+    flexDirection: 'row',
+    backgroundColor: Colors.white,
+    borderTopWidth: 1,
+    borderTopColor: '#e0e0e0',
+    paddingBottom: 10,
+    justifyContent: 'space-around',
+    alignItems: 'center',
+  },
+  navItem: {
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  navItemActive: {},
+  navIcon: {
+    fontSize: 24,
+    marginBottom: 4,
+  },
+  navLabel: {
+    fontSize: 11,
+    color: Colors.gray,
+  },
+  navLabelActive: {
+    color: Colors.secondary,
+    fontWeight: '600',
+  },
+
+  // ==================== FRIENDS SCREEN ====================
+  screenHeader: {
+    backgroundColor: Colors.primary,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 15,
+  },
+  backArrow: {
+    fontSize: 16,
+    color: Colors.white,
+    fontWeight: '600',
+  },
+  screenTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: Colors.white,
+  },
+  editBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    backgroundColor: Colors.secondary,
+    borderRadius: 6,
+  },
+  editBtnText: {
+    color: Colors.primary,
+    fontWeight: '600',
+    fontSize: 12,
+  },
+  startRoomBtn: {
+    backgroundColor: Colors.secondary,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+  },
+  startRoomBtnText: {
+    color: Colors.primary,
+    fontWeight: '600',
+    fontSize: 12,
+  },
+
+  // ==================== SEARCH ====================
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.white,
+    marginHorizontal: 20,
+    marginVertical: 15,
+    paddingHorizontal: 15,
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
+  },
+  searchIcon: {
+    fontSize: 18,
+    marginRight: 10,
+  },
+  searchInput: {
+    flex: 1,
+    paddingVertical: 10,
+    color: Colors.primary,
+  },
+
+  // ==================== TABS ====================
+  tabContainer: {
+    flexDirection: 'row',
+    marginHorizontal: 20,
+    marginVertical: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e0e0e0',
+  },
+  activeTab: {
+    paddingHorizontal: 15,
+    paddingBottom: 10,
+    borderBottomWidth: 2,
+    borderBottomColor: Colors.secondary,
+  },
+  activeTabText: {
+    fontWeight: '600',
+    color: Colors.primary,
+    fontSize: 14,
+  },
+  inactiveTab: {
+    paddingHorizontal: 15,
+    paddingBottom: 10,
+  },
+  inactiveTabText: {
+    color: Colors.gray,
+    fontSize: 14,
+  },
+
+  // ==================== FRIEND ROW ====================
+  friendRow: {
+    flexDirection: 'row',
+    backgroundColor: Colors.white,
+    borderRadius: 15,
+    padding: 12,
+    marginBottom: 10,
+    alignItems: 'center',
+  },
+  friendRowLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  friendRowAvatar: {
+    fontSize: 32,
+    marginRight: 15,
+  },
+  friendRowInfo: {
+    flex: 1,
+  },
+  friendRowName: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: Colors.primary,
+  },
+  friendRowMeta: {
+    fontSize: 12,
+    color: Colors.gray,
+    marginTop: 2,
+  },
+  friendRowActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  callBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.secondary,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  callBtnIcon: {
+    fontSize: 18,
+  },
+
+  // ==================== CHAT CARDS ====================
+  chatCard: {
+    flexDirection: 'row',
+    backgroundColor: Colors.white,
+    borderRadius: 15,
+    padding: 15,
+    marginBottom: 10,
+    alignItems: 'center',
+  },
+  chatCardLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  chatAvatar: {
+    fontSize: 32,
+    marginRight: 15,
+  },
+  chatInfo: {
+    flex: 1,
+  },
+  chatName: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: Colors.primary,
+  },
+  chatPreview: {
+    fontSize: 12,
+    color: Colors.gray,
+    marginTop: 2,
+  },
+  chatCardRight: {
+    alignItems: 'flex-end',
+  },
+  chatTime: {
+    fontSize: 12,
+    color: Colors.gray,
+  },
+  unreadBadge: {
+    backgroundColor: Colors.danger,
+    borderRadius: 10,
+    width: 20,
+    height: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 5,
+  },
+  unreadText: {
+    color: Colors.white,
+    fontSize: 10,
+    fontWeight: 'bold',
+  },
+
+  // ==================== CATEGORIES ====================
+  categoryContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginHorizontal: 20,
+    marginVertical: 15,
+  },
+  categoryBadge: {
+    backgroundColor: Colors.white,
+    paddingHorizontal: 15,
+    paddingVertical: 8,
+    borderRadius: 20,
+    marginRight: 10,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: Colors.secondary,
+  },
+
+  // ==================== ROOMS ====================
+  roomCard: {
+    backgroundColor: Colors.white,
+    borderRadius: 15,
+    padding: 15,
+    marginBottom: 10,
+  },
+  roomHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  roomEmoji: {
+    fontSize: 32,
+    marginRight: 15,
+  },
+  roomInfo: {
+    flex: 1,
+  },
+  roomName: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: Colors.primary,
+  },
+  roomMembers: {
+    fontSize: 12,
+    color: Colors.gray,
+    marginTop: 2,
+  },
+  joinBtn: {
+    backgroundColor: Colors.secondary,
+    paddingHorizontal: 15,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  joinBtnText: {
+    color: Colors.primary,
+    fontWeight: '600',
+    fontSize: 12,
+  },
+
+  // ==================== PROFILE SCREEN ====================
+  profileContainer: {
+    alignItems: 'center',
+    backgroundColor: Colors.white,
+    marginHorizontal: 20,
+    marginTop: 20,
+    paddingVertical: 25,
+    borderRadius: 20,
+  },
+  profilePhotoContainer: {
+    marginBottom: 20,
+    position: 'relative',
+  },
+  profilePhoto: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: Colors.secondary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 4,
+    borderColor: Colors.secondary,
+  },
+  profilePhotoText: {
+    fontSize: 50,
+  },
+  verifiedBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.success,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 3,
+    borderColor: Colors.white,
+  },
+  verifiedBadgeText: {
+    color: Colors.white,
+    fontSize: 20,
+  },
+  profileName: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: Colors.primary,
+  },
+  profileAge: {
+    fontSize: 14,
+    color: Colors.gray,
+    marginTop: 5,
+  },
+  profileBio: {
+    fontSize: 14,
+    color: Colors.darkGray,
+    marginTop: 10,
+    textAlign: 'center',
+    fontStyle: 'italic',
+  },
+
+  // ==================== STATS ====================
+  statsContainer: {
+    flexDirection: 'row',
+    marginHorizontal: 20,
+    marginVertical: 20,
+  },
+  statBox: {
+    flex: 1,
+    backgroundColor: Colors.white,
+    borderRadius: 15,
+    padding: 15,
+    alignItems: 'center',
+    marginHorizontal: 5,
+  },
+  statValue: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: Colors.secondary,
+  },
+  statLabel: {
+    fontSize: 12,
+    color: Colors.gray,
+    marginTop: 5,
+  },
+
+  // ==================== TAGS ====================
+  tagsContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  tag: {
+    backgroundColor: Colors.softBg,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 15,
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  tagText: {
+    color: Colors.primary,
+    fontWeight: '500',
+    fontSize: 12,
+  },
+
+  // ==================== ACTION BUTTONS ====================
+  actionButtonsContainer: {
+    marginHorizontal: 20,
+    marginBottom: 50,
+    gap: 10,
+  },
+  actionButtonSecondary: {
+    backgroundColor: Colors.white,
+    paddingVertical: 12,
+    paddingHorizontal: 15,
+    borderRadius: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
+  },
+  actionButtonSecondaryText: {
+    color: Colors.primary,
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  actionButtonDanger: {
+    backgroundColor: Colors.danger,
+    paddingVertical: 12,
+    paddingHorizontal: 15,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  actionButtonDangerText: {
+    color: Colors.white,
+    fontWeight: '600',
+    fontSize: 14,
+  },
+
+  // ==================== SHOP SCREEN ====================
+  walletDisplay: {
+    marginHorizontal: 20,
+    marginTop: 20,
+    backgroundColor: Colors.primary,
+    borderRadius: 20,
+    padding: 25,
+    alignItems: 'center',
+  },
+  walletLabel: {
+    fontSize: 14,
+    color: Colors.accent,
+  },
+  walletAmount: {
+    fontSize: 42,
+    fontWeight: 'bold',
+    color: Colors.secondary,
+    marginVertical: 10,
+  },
+  walletSubtext: {
+    fontSize: 12,
+    color: Colors.light,
+  },
+
+  // ==================== COINS GRID ====================
+  coinsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    marginHorizontal: 20,
+    marginVertical: 20,
+  },
+  coinPackCard: {
+    width: '48%',
+    backgroundColor: Colors.white,
+    borderRadius: 20,
+    padding: 15,
+    alignItems: 'center',
+    marginBottom: 15,
+    borderWidth: 1,
+    borderColor: '#e0e0e0',
+  },
+  coinPackCardPopular: {
+    borderColor: Colors.secondary,
+    borderWidth: 2,
+    backgroundColor: '#fffaed',
+  },
+  popularBadge: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    backgroundColor: Colors.secondary,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  popularBadgeText: {
+    color: Colors.primary,
+    fontWeight: '600',
+    fontSize: 10,
+  },
+  packEmoji: {
+    fontSize: 32,
+    marginTop: 10,
+  },
+  packCoins: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: Colors.primary,
+    marginTop: 10,
+  },
+  packLabel: {
+    fontSize: 12,
+    color: Colors.gray,
+    marginTop: 5,
+  },
+  packPriceContainer: {
+    marginVertical: 10,
+  },
+  packPrice: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: Colors.secondary,
+  },
+  buyBtn: {
+    backgroundColor: Colors.softBg,
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    borderRadius: 10,
+    marginTop: 10,
+  },
+  buyBtnText: {
+    color: Colors.primary,
+    fontWeight: '600',
+    fontSize: 12,
+  },
+  buyBtnPopular: {
+    backgroundColor: Colors.secondary,
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    borderRadius: 10,
+    marginTop: 10,
+  },
+  buyBtnTextPopular: {
+    color: Colors.primary,
+    fontWeight: '600',
+    fontSize: 12,
+  },
+
+  // ==================== INFO ====================
+  infoContainer: {
+    marginHorizontal: 20,
+    marginBottom: 50,
+    backgroundColor: Colors.white,
+    borderRadius: 15,
+    padding: 15,
+  },
+  infoTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: Colors.primary,
+    marginBottom: 10,
+  },
+  infoText: {
+    fontSize: 13,
+    color: Colors.darkGray,
+    marginBottom: 8,
+  },
+});
+
