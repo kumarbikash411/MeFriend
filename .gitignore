@@ -1,0 +1,47 @@
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Node
+node_modules/
+npm-debug.log
+yarn-error.log
+dist/
+build/
+
+# Java
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.classpath
+.project
+.settings/
+.gradle/
+
+# React Native
+ios/
+android/
+.haste_cache/
+.rn-cli.cache/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Database
+*.sql.bak
+schema.sql.bak
+
+# Temporary
+*.tmp
+*.log
