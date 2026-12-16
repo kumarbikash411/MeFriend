@@ -15,6 +15,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
+import java.time.LocalDate;
+import java.time.Period;
 
 @Service
 @RequiredArgsConstructor
@@ -26,7 +28,8 @@ public class UserService {
 
     @Transactional
     public UserResponse registerUser(UserRegistrationRequest request) {
-        if (request.getAge() < 18) {
+        int age = request.getAge() == null ? calculateAge(request.getDob()) : request.getAge();
+        if (age < 18) {
             throw new InvalidAgeException("User must be 18 years or older");
         }
 
@@ -37,8 +40,8 @@ public class UserService {
         User user = User.builder()
                 .phoneNumber(request.getPhoneNumber())
                 .name(request.getName())
-                .age(request.getAge())
-                .gender(User.UserGender.valueOf(request.getGender()))
+                .age(age)
+                .gender(toUserGender(request.getGender()))
                 .email(request.getEmail())
                 .bio(request.getBio())
                 .googleId(request.getGoogleId())
@@ -51,6 +54,8 @@ public class UserService {
         // Create user profile
         UserProfile profile = UserProfile.builder()
                 .user(savedUser)
+                .languages(request.getLanguages())
+                .interests(request.getInterests())
                 .isOnline(false)
                 .build();
         userProfileRepository.save(profile);
@@ -116,5 +121,25 @@ public class UserService {
                 .lastOnlineAt(user.getLastOnlineAt())
                 .createdAt(user.getCreatedAt())
                 .build();
+    }
+
+    private int calculateAge(String dob) {
+        if (dob == null || dob.isBlank()) {
+            throw new IllegalArgumentException("Date of birth is required");
+        }
+        try {
+            return Period.between(LocalDate.parse(dob), LocalDate.now()).getYears();
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException("Date of birth must use YYYY-MM-DD format");
+        }
+    }
+
+    private User.UserGender toUserGender(String gender) {
+        return switch (gender.toUpperCase()) {
+            case "MALE", "M" -> User.UserGender.M;
+            case "FEMALE", "F" -> User.UserGender.F;
+            case "OTHER" -> User.UserGender.OTHER;
+            default -> throw new IllegalArgumentException("Unsupported gender");
+        };
     }
 }

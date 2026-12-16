@@ -2,7 +2,6 @@ package com.mefriend.dto;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -22,9 +21,10 @@ public class UserRegistrationRequest {
     @NotBlank(message = "Name is required")
     private String name;
 
-    @NotNull(message = "Age is required")
     @Min(value = 18, message = "Must be 18 years or older")
     private Integer age;
+
+    private String dob;
 
     @NotBlank(message = "Gender is required")
     private String gender;  // M, F, OTHER
@@ -32,6 +32,10 @@ public class UserRegistrationRequest {
     private String email;
 
     private String bio;
+
+    private String[] languages;
+
+    private String[] interests;
 
     private String googleId;
 }

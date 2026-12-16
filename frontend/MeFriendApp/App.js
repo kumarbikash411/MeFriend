@@ -1,7 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, TextInput, ScrollView, Alert, Image, FlatList, SafeAreaView, Dimensions, StatusBar } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, TextInput, ScrollView, Alert, Image, FlatList, SafeAreaView, Dimensions, StatusBar, Platform } from 'react-native';
+import * as Crypto from 'expo-crypto';
+import { useIAP } from 'expo-iap';
 
-const API_URL = 'http://localhost:8080/api/v1';
+const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
+const IS_LOCAL_MOCK_API = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/api\/v1\/?$/i.test(API_URL);
+const COIN_PRODUCT_IDS = [
+  'com.mefriend.coins.60',
+  'com.mefriend.coins.260',
+  'com.mefriend.coins.700',
+  'com.mefriend.coins.1500',
+  'com.mefriend.coins.4000',
+  'com.mefriend.coins.9000',
+];
 const { width } = Dimensions.get('window');
 
 // Color Scheme - Modern & Beautiful
@@ -22,6 +33,7 @@ const Colors = {
 
 export default function App() {
   const [screen, setScreen] = useState('splash');
+  const [authMode, setAuthMode] = useState('register');
   const [loading, setLoading] = useState(false);
   const [user, setUser] = useState(null);
   const [wallet, setWallet] = useState(null);
@@ -34,15 +46,65 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [onlineUsers, setOnlineUsers] = useState([]);
   const [coins, setCoins] = useState(0);
+  const handleStorePurchase = async (purchase) => {
+    if (!user?.userId || !purchase.purchaseToken) {
+      Alert.alert('Purchase verification failed', 'The store did not return a verifiable purchase. No coins were added.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/purchases/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user.userId,
+          platform: Platform.OS === 'ios' ? 'APPLE' : 'GOOGLE',
+          productId: purchase.productId,
+          purchaseToken: purchase.purchaseToken,
+          transactionId: purchase.id,
+          obfuscatedAccountId: Platform.OS === 'android'
+            ? await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, String(user.userId))
+            : null,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || result.error || 'The store could not verify this purchase.');
+
+      await fetchWallet(user.userId);
+      await finishTransaction({ purchase, isConsumable: true });
+      Alert.alert('Purchase complete', `${result.coinsAdded || 'Your'} coins were added to your wallet.`);
+    } catch (error) {
+      Alert.alert('Purchase pending', `${error.message} Your purchase was not marked complete. Contact support if you were charged.`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const { connected: storeConnected, products: storeProducts, fetchProducts, requestPurchase, finishTransaction } = useIAP({
+    onPurchaseSuccess: handleStorePurchase,
+    onPurchaseError: (error) => {
+      setLoading(false);
+      if (error.code !== 'user-cancelled') Alert.alert('Purchase failed', error.message || 'The store could not complete this purchase.');
+    },
+    onError: (error) => console.warn('Store billing error:', error.message),
+  });
 
   const coinPacks = [
-    { id: 1, coins: 60, price: '₹10', label: 'Starter', emoji: '🌟' },
-    { id: 2, coins: 260, price: '₹40', label: 'Basic', emoji: '⭐' },
-    { id: 3, coins: 700, price: '₹99', label: 'Popular', emoji: '🔥', popular: true },
-    { id: 4, coins: 1500, price: '₹199', label: 'Value', emoji: '💎' },
-    { id: 5, coins: 4000, price: '₹499', label: 'Super', emoji: '👑' },
-    { id: 6, coins: 9000, price: '₹999', label: 'Mega', emoji: '🚀' },
+    { id: 1, productId: COIN_PRODUCT_IDS[0], coins: 60, label: 'Starter', emoji: '🌟' },
+    { id: 2, productId: COIN_PRODUCT_IDS[1], coins: 260, label: 'Basic', emoji: '⭐' },
+    { id: 3, productId: COIN_PRODUCT_IDS[2], coins: 700, label: 'Popular', emoji: '🔥', popular: true },
+    { id: 4, productId: COIN_PRODUCT_IDS[3], coins: 1500, label: 'Value', emoji: '💎' },
+    { id: 5, productId: COIN_PRODUCT_IDS[4], coins: 4000, label: 'Super', emoji: '👑' },
+    { id: 6, productId: COIN_PRODUCT_IDS[5], coins: 9000, label: 'Mega', emoji: '🚀' },
   ];
+
+  useEffect(() => {
+    if (!storeConnected) return;
+    fetchProducts({ skus: COIN_PRODUCT_IDS, type: 'in-app' }).catch((error) => {
+      console.error('Could not load store coin products:', error);
+    });
+  }, [storeConnected, fetchProducts]);
 
   const rooms = [
     { id: 1, name: 'Music Lovers', category: 'Music', members: 12, online: true, emoji: '🎵' },
@@ -93,20 +155,59 @@ export default function App() {
         })
       });
 
-      if (!response.ok) throw new Error('Registration failed');
-      const newUser = await response.json();
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Registration failed');
+      const registeredUser = data.user || data;
+      const registeredUserId = registeredUser.id || registeredUser.userId;
+      if (!registeredUserId || typeof registeredUser.name !== 'string') {
+        throw new Error('Registration returned an invalid user.');
+      }
+      const newUser = { ...registeredUser, id: registeredUserId, userId: registeredUserId };
       setUser(newUser);
+      const initialWallet = data.wallet
+        ? { ...data.wallet, coinBalance: data.wallet.balance ?? data.wallet.coinBalance }
+        : await fetchWallet(newUser.userId);
+      setWallet(initialWallet);
+      setCoins(initialWallet.coinBalance);
       setName('');
       setPhone('');
       setDob('');
       setBio('');
       
-      await fetchWallet(newUser.userId);
       await fetchUsers(newUser.userId);
       setScreen('dashboard');
-      Alert.alert('Welcome!', `🎉 ${newUser.name}! You got 300 free coins!`);
+      Alert.alert('Welcome!', `🎉 ${newUser.name}! Your wallet has ${initialWallet.coinBalance} coins.`);
     } catch (error) {
       Alert.alert('Error', error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const signInUser = async () => {
+    const phoneNumber = phone.trim();
+    if (!phoneNumber) {
+      Alert.alert('Phone number required', 'Enter the phone number you used to register.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/users/phone/${encodeURIComponent(phoneNumber)}`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'No account found for that phone number.');
+      const signedInUser = data.user || data;
+      const userId = signedInUser.id || signedInUser.userId;
+      if (!userId || !signedInUser.name) throw new Error('Sign in returned an invalid account.');
+
+      const activeUser = { ...signedInUser, id: userId, userId };
+      setUser(activeUser);
+      await fetchWallet(userId);
+      await fetchUsers(userId);
+      setScreen('dashboard');
+      Alert.alert('Welcome back!', `Good to see you, ${activeUser.name}.`);
+    } catch (error) {
+      Alert.alert('Sign in failed', error.message);
     } finally {
       setLoading(false);
     }
@@ -116,28 +217,37 @@ export default function App() {
     try {
       const response = await fetch(`${API_URL}/wallet/${userId}`);
       const data = await response.json();
-      setWallet(data);
-      setCoins(data.coinBalance);
+      if (!response.ok) throw new Error(data.error || 'Wallet fetch failed');
+      const balance = typeof data.balance === 'number' ? data.balance : data.coinBalance;
+      if (typeof balance !== 'number') throw new Error('Wallet returned an invalid balance');
+      const normalizedWallet = { ...data, coinBalance: balance };
+      setWallet(normalizedWallet);
+      setCoins(balance);
+      return normalizedWallet;
     } catch (error) {
       console.error('Wallet fetch failed:', error);
+      throw error;
     }
   };
 
   const fetchUsers = async (userId) => {
     try {
       const response = await fetch(`${API_URL}/users`);
+      if (!response.ok) throw new Error(`Users fetch failed (${response.status})`);
       const data = await response.json();
-      const filtered = data.filter(u => u.userId !== userId).slice(0, 15);
+      const availableUsers = Array.isArray(data) ? data : [];
+      const filtered = availableUsers.filter(u => u.userId !== userId).slice(0, 15);
       setUsers(filtered);
-      setOnlineUsers(filtered.slice(0, 8));
+      setOnlineUsers(filtered.filter(u => u.onlineStatus === 'ONLINE').slice(0, 8));
     } catch (error) {
       console.error('Users fetch failed:', error);
     }
   };
 
   const initiateCall = async (calleeId, callType = 'AUDIO') => {
-    if (!wallet || wallet.coinBalance < 10) {
-      Alert.alert('Low Coins', '💰 Need more coins to make a call!');
+    const callCost = callType === 'VIDEO' ? 20 : 10;
+    if (!wallet || wallet.coinBalance < callCost) {
+      Alert.alert('Low Coins', `💰 Need ${callCost} coins to make this simulated call!`);
       return;
     }
 
@@ -148,28 +258,33 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           callerId: user.userId,
-          calleeId,
-          callType,
-          status: 'INITIATED'
+          receiverId: calleeId,
+          callType
         })
       });
 
-      if (!response.ok) throw new Error('Call failed');
       const call = await response.json();
+      if (!response.ok) throw new Error(call.error || 'Call failed');
+      if (!call.call?.id) throw new Error('Call response is missing an ID');
 
-      Alert.alert('📞 Call Started', `${callType === 'AUDIO' ? '🎙️ Audio' : '📹 Video'} call started (30 sec)`);
+      Alert.alert('📞 Simulated Call Started', `${callType === 'AUDIO' ? '🎙️ Audio' : '📹 Video'} call simulation started (30 sec). No live media is transmitted.`);
       
       setTimeout(async () => {
         try {
-          await fetch(`${API_URL}/calls/${call.callId}/end`, {
+          const endResponse = await fetch(`${API_URL}/calls/${call.call.id}/end`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ durationSeconds: 30 })
           });
+          if (!endResponse.ok) {
+            const result = await endResponse.json();
+            throw new Error(result.error || 'Failed to end simulated call');
+          }
           await fetchWallet(user.userId);
-          Alert.alert('✅ Call Ended', 'Coins deducted from your wallet');
+          Alert.alert('✅ Simulated Call Ended', 'Coins deducted from your wallet');
         } catch (error) {
           console.error('Call end error:', error);
+          Alert.alert('Call error', error.message);
         }
         setLoading(false);
       }, 30000);
@@ -182,19 +297,35 @@ export default function App() {
   const buyCoinPack = async (pack) => {
     setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/wallet/buy-coins`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.userId, packId: pack.id })
-      });
+      if (IS_LOCAL_MOCK_API) {
+        throw new Error('Live payments are disabled while using the local mock server. Configure EXPO_PUBLIC_API_URL to use the purchase-verifying backend first.');
+      }
+      if (!storeConnected) {
+        throw new Error('Store billing is unavailable in Expo Go. Install the MeFriend development build to purchase coins.');
+      }
+      const product = storeProducts.find((item) => item.id === pack.productId);
+      if (!product) {
+        throw new Error('This coin pack is not configured in App Store Connect or Google Play Console yet.');
+      }
 
-      if (!response.ok) throw new Error('Purchase failed');
-      await fetchWallet(user.userId);
-      Alert.alert('✅ Success!', `You bought ${pack.coins} coins for ${pack.price}!`);
+      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      const purchaseRequest = {
+        apple: {
+          sku: pack.productId,
+          ...(uuid.test(String(user.userId)) ? { appAccountToken: user.userId } : {}),
+        },
+        google: {
+          skus: [pack.productId],
+          obfuscatedAccountId: await Crypto.digestStringAsync(
+            Crypto.CryptoDigestAlgorithm.SHA256,
+            String(user.userId),
+          ),
+        },
+      };
+      await requestPurchase({ request: purchaseRequest, type: 'in-app' });
     } catch (error) {
-      Alert.alert('Error', error.message);
-    } finally {
       setLoading(false);
+      Alert.alert('Checkout unavailable', error.message);
     }
   };
 
@@ -238,19 +369,8 @@ export default function App() {
           </View>
 
           <View style={styles.formCard}>
-            <Text style={styles.formTitle}>Create Your Profile</Text>
+            <Text style={styles.formTitle}>{authMode === 'register' ? 'Create Your Profile' : 'Welcome Back'}</Text>
             
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>👤 Full Name</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Enter your name"
-                value={name}
-                onChangeText={setName}
-                placeholderTextColor={Colors.gray}
-              />
-            </View>
-
             <View style={styles.inputGroup}>
               <Text style={styles.label}>📱 Phone Number</Text>
               <TextInput
@@ -259,6 +379,18 @@ export default function App() {
                 value={phone}
                 onChangeText={setPhone}
                 keyboardType="phone-pad"
+                placeholderTextColor={Colors.gray}
+              />
+            </View>
+
+            {authMode === 'register' && <>
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>👤 Full Name</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Enter your name"
+                value={name}
+                onChangeText={setName}
                 placeholderTextColor={Colors.gray}
               />
             </View>
@@ -302,13 +434,24 @@ export default function App() {
                 placeholderTextColor={Colors.gray}
               />
             </View>
+            </>}
 
             <TouchableOpacity
               style={[styles.primaryBtn, loading && styles.buttonDisabled]}
-              onPress={registerUser}
+              onPress={authMode === 'register' ? registerUser : signInUser}
               disabled={loading}
             >
-              <Text style={styles.primaryBtnText}>{loading ? '⏳ Creating...' : '✨ Create Account'}</Text>
+              <Text style={styles.primaryBtnText}>
+                {loading ? '⏳ Please wait...' : authMode === 'register' ? '✨ Create Account' : '🔑 Sign In'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.authSwitchBtn}
+              onPress={() => setAuthMode(authMode === 'register' ? 'signin' : 'register')}
+            >
+              <Text style={styles.authSwitchText}>
+                {authMode === 'register' ? 'Already registered? Sign in' : 'New to MeFriend? Create an account'}
+              </Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -364,9 +507,10 @@ export default function App() {
               scrollEnabled
               showsHorizontalScrollIndicator={false}
               keyExtractor={(item) => item.userId?.toString()}
+              ListEmptyComponent={<Text style={styles.emptyOnlineText}>No one is online right now. Check back soon!</Text>}
               renderItem={({ item }) => (
                 <View style={styles.friendCard}>
-                  <Text style={styles.friendAvatar}>{gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                  <Text style={styles.friendAvatar}>{item.gender === 'FEMALE' ? '👩' : '👨'}</Text>
                   <Text style={styles.friendName} numberOfLines={1}>{item.name?.split(' ')[0]}</Text>
                   <Text style={styles.friendAge}>{item.age}y</Text>
                   <View style={styles.friendActions}>
@@ -395,7 +539,7 @@ export default function App() {
             <Text style={styles.sectionTitle}>✨ Suggested for You</Text>
             {users.slice(0, 3).map((friend) => (
               <View key={friend.userId} style={styles.suggestedCard}>
-                <Text style={styles.suggestedAvatar}>{gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                <Text style={styles.suggestedAvatar}>{friend.gender === 'FEMALE' ? '👩' : '👨'}</Text>
                 <View style={styles.suggestedInfo}>
                   <Text style={styles.suggestedName}>{friend.name}</Text>
                   <Text style={styles.suggestedMeta}>{friend.interests?.join(', ')}</Text>
@@ -482,7 +626,7 @@ export default function App() {
             {users.map((friend) => (
               <View key={friend.userId} style={styles.friendRow}>
                 <View style={styles.friendRowLeft}>
-                  <Text style={styles.friendRowAvatar}>{gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                  <Text style={styles.friendRowAvatar}>{friend.gender === 'FEMALE' ? '👩' : '👨'}</Text>
                   <View style={styles.friendRowInfo}>
                     <Text style={styles.friendRowName}>{friend.name}</Text>
                     <Text style={styles.friendRowMeta}>
@@ -650,7 +794,7 @@ export default function App() {
             {users.slice(0, 10).map((friend) => (
               <TouchableOpacity key={friend.userId} style={styles.chatCard}>
                 <View style={styles.chatCardLeft}>
-                  <Text style={styles.chatAvatar}>{gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                  <Text style={styles.chatAvatar}>{friend.gender === 'FEMALE' ? '👩' : '👨'}</Text>
                   <View style={styles.chatInfo}>
                     <Text style={styles.chatName}>{friend.name}</Text>
                     <Text style={styles.chatPreview} numberOfLines={1}>
@@ -775,7 +919,16 @@ export default function App() {
             <TouchableOpacity style={styles.actionButtonSecondary}>
               <Text style={styles.actionButtonSecondaryText}>🔐 Privacy Settings</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.actionButtonDanger}>
+            <TouchableOpacity
+              style={styles.actionButtonDanger}
+              onPress={() => {
+                setPhone(user.phoneNumber || '');
+                setUser(null);
+                setWallet(null);
+                setAuthMode('signin');
+                setScreen('login');
+              }}
+            >
               <Text style={styles.actionButtonDangerText}>🚪 Logout</Text>
             </TouchableOpacity>
           </View>
@@ -807,7 +960,9 @@ export default function App() {
         <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
           {/* Coin Packs Grid */}
           <View style={styles.coinsGrid}>
-            {coinPacks.map((pack) => (
+            {coinPacks.map((pack) => {
+              const storeProduct = storeProducts.find((item) => item.id === pack.productId);
+              return (
               <TouchableOpacity
                 key={pack.id}
                 style={[
@@ -826,7 +981,7 @@ export default function App() {
                 <Text style={styles.packCoins}>{pack.coins}</Text>
                 <Text style={styles.packLabel}>Coins</Text>
                 <View style={styles.packPriceContainer}>
-                  <Text style={styles.packPrice}>{pack.price}</Text>
+                  <Text style={styles.packPrice}>{storeProduct?.displayPrice || 'Price unavailable'}</Text>
                 </View>
                 <TouchableOpacity
                   style={pack.popular ? styles.buyBtnPopular : styles.buyBtn}
@@ -835,8 +990,13 @@ export default function App() {
                   <Text style={pack.popular ? styles.buyBtnTextPopular : styles.buyBtnText}>Buy</Text>
                 </TouchableOpacity>
               </TouchableOpacity>
-            ))}
+              );
+            })}
           </View>
+
+          <Text style={styles.paymentCaption}>
+            Secure checkout is handled by {Platform.OS === 'ios' ? 'the App Store' : 'Google Play'}. Available payment methods depend on your store account.
+          </Text>
 
           {/* Info Section */}
           <View style={styles.infoContainer}>
@@ -1006,6 +1166,16 @@ const styles = StyleSheet.create({
     color: Colors.primary,
     marginBottom: 20,
   },
+  authSwitchBtn: {
+    alignItems: 'center',
+    paddingTop: 16,
+    paddingBottom: 4,
+  },
+  authSwitchText: {
+    color: Colors.purple,
+    fontSize: 14,
+    fontWeight: '600',
+  },
   inputGroup: {
     marginBottom: 15,
   },
@@ -1131,6 +1301,11 @@ const styles = StyleSheet.create({
     marginLeft: 20,
     width: 130,
     alignItems: 'center',
+  },
+  emptyOnlineText: {
+    color: Colors.darkGray,
+    marginLeft: 20,
+    paddingVertical: 18,
   },
   friendAvatar: {
     fontSize: 40,
@@ -1722,6 +1897,14 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: 'bold',
     color: Colors.secondary,
+  },
+  paymentCaption: {
+    color: Colors.darkGray,
+    fontSize: 12,
+    lineHeight: 18,
+    marginHorizontal: 20,
+    marginBottom: 16,
+    textAlign: 'center',
   },
   buyBtn: {
     backgroundColor: Colors.softBg,

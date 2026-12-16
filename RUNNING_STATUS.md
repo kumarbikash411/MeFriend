@@ -102,6 +102,11 @@ React Native App
 
 ## 🎮 Test Workflow
 
+The local mock server starts with four synthetic male and female test profiles.
+Audio and video buttons simulate a 30-second call and mock coin deductions;
+they do not transmit audio or video. Mock accounts, balances, and calls are
+stored in memory and reset when the server restarts.
+
 ### 1. Register Users (in Simulator)
 ```
 1. Open iOS Simulator

@@ -41,6 +41,8 @@ Thumbs.db
 # Database
 *.sql.bak
 schema.sql.bak
+.mefriend-mock-database.json
+.mefriend-mock-database.json.tmp
 
 # Temporary
 *.tmp

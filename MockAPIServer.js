@@ -1,5 +1,7 @@
 const http = require('http');
 const url = require('url');
+const fs = require('fs');
+const path = require('path');
 
 // Mock database
 const users = new Map();
@@ -7,6 +9,38 @@ const wallets = new Map();
 const coinTransactions = [];
 const calls = [];
 let userIdCounter = 1000;
+const databasePath = path.join(__dirname, '.mefriend-mock-database.json');
+
+function loadDatabase() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(databasePath, 'utf8'));
+    for (const [id, user] of saved.users || []) users.set(id, user);
+    for (const [id, wallet] of saved.wallets || []) wallets.set(id, wallet);
+    coinTransactions.push(...(saved.coinTransactions || []));
+    calls.push(...(saved.calls || []));
+    const nextSavedId = Array.from(users.keys()).reduce((next, id) => {
+      const match = /^user_(\d+)$/.exec(id);
+      return match ? Math.max(next, Number(match[1]) + 1) : next;
+    }, 1000);
+    userIdCounter = Math.max(1000, saved.userIdCounter || 1000, nextSavedId);
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error('Could not load local mock database:', err.message);
+  }
+}
+
+function saveDatabase() {
+  const temporaryPath = `${databasePath}.tmp`;
+  fs.writeFileSync(temporaryPath, JSON.stringify({
+    users: Array.from(users.entries()),
+    wallets: Array.from(wallets.entries()),
+    coinTransactions,
+    calls,
+    userIdCounter,
+  }, null, 2));
+  fs.renameSync(temporaryPath, databasePath);
+}
+
+loadDatabase();
 
 // Coin packs
 const coinPacks = [
@@ -20,6 +54,7 @@ const coinPacks = [
 
 // Helper functions
 function generateUserId() {
+  while (users.has(`user_${userIdCounter}`)) userIdCounter += 1;
   return `user_${userIdCounter++}`;
 }
 
@@ -27,7 +62,7 @@ function generateUUID() {
   return `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 }
 
-function validateAge(dob) {
+function calculateAge(dob) {
   const birthDate = new Date(dob);
   const today = new Date();
   let age = today.getFullYear() - birthDate.getFullYear();
@@ -35,7 +70,11 @@ function validateAge(dob) {
   if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
     age--;
   }
-  return age >= 18;
+  return age;
+}
+
+function validateAge(dob) {
+  return calculateAge(dob) >= 18;
 }
 
 function json(data, statusCode = 200) {
@@ -49,6 +88,8 @@ function error(message, statusCode = 400) {
 function matchRoute(method, pathname) {
   const patterns = [
     { pattern: /^\/api\/v1\/users\/register$/, key: 'POST /api/v1/users/register' },
+    { pattern: /^\/api\/v1\/users$/, key: 'GET /api/v1/users' },
+    { pattern: /^\/api\/v1\/users\/phone\/[^/]+$/, key: 'GET /api/v1/users/phone/:phoneNumber' },
     { pattern: /^\/api\/v1\/users\/[^/]+$/, key: 'GET /api/v1/users/:userId' },
     { pattern: /^\/api\/v1\/wallet\/[^/]+$/, key: 'GET /api/v1/wallet/:userId' },
     { pattern: /^\/api\/v1\/wallet\/[^/]+\/add-coins$/, key: 'POST /api/v1/wallet/:userId/add-coins' },
@@ -77,6 +118,10 @@ function extractParams(method, pathname, key) {
     const match2 = pathname.match(/^\/api\/v1\/wallet\/([^/]+)(?:\/add-coins)?$/);
     if (match2) params.userId = match2[1];
   }
+  if (key.includes(':phoneNumber')) {
+    const match = pathname.match(/^\/api\/v1\/users\/phone\/([^/]+)$/);
+    if (match) params.phoneNumber = decodeURIComponent(match[1]);
+  }
   if (key.includes(':callId')) {
     const match = pathname.match(/^\/api\/v1\/calls\/([^/]+)\/end$/);
     if (match) params.callId = match[1];
@@ -89,9 +134,14 @@ const handlers = {
   'POST /api/v1/users/register': (req, body) => {
     try {
       const { name, phoneNumber, dob, gender, language, interests, bio } = JSON.parse(body);
+      const normalizedPhone = String(phoneNumber || '').trim();
       
-      if (!name || !phoneNumber || !dob) {
+      if (!name || !normalizedPhone || !dob) {
         return error('Missing required fields: name, phoneNumber, dob', 400);
+      }
+
+      if (Array.from(users.values()).some(existing => existing.phoneNumber === normalizedPhone)) {
+        return error('Phone number already registered. Sign in instead.', 409);
       }
 
       if (!validateAge(dob)) {
@@ -102,8 +152,9 @@ const handlers = {
       const user = {
         id: userId,
         name,
-        phoneNumber,
+        phoneNumber: normalizedPhone,
         gender: gender || 'NOT_SPECIFIED',
+        age: calculateAge(dob),
         isVerified: true,
         isActive: true,
         createdAt: new Date().toISOString(),
@@ -130,13 +181,14 @@ const handlers = {
 
       users.set(userId, { ...user, profile });
       wallets.set(userId, wallet);
+      saveDatabase();
 
       return json({
         message: 'User registered successfully',
         user: {
           id: userId,
           name,
-          phoneNumber,
+          phoneNumber: normalizedPhone,
           createdAt: user.createdAt,
           profile
         },
@@ -145,6 +197,33 @@ const handlers = {
     } catch (e) {
       return error(`Invalid request: ${e.message}`, 400);
     }
+  },
+
+  'GET /api/v1/users': () => json(Array.from(users.values(), user => ({
+    userId: user.id,
+    name: user.name,
+    gender: user.gender,
+    age: user.age,
+    interests: user.profile.interests,
+    onlineStatus: user.onlineStatus
+  }))),
+
+  'GET /api/v1/users/phone/:phoneNumber': (req, body, params) => {
+    const phoneNumber = String(params.phoneNumber || '').trim();
+    const user = Array.from(users.values()).find(candidate => candidate.phoneNumber === phoneNumber);
+    if (!user) return error('No account found for that phone number.', 404);
+
+    return json({
+      id: user.id,
+      userId: user.id,
+      name: user.name,
+      phoneNumber: user.phoneNumber,
+      age: user.age,
+      gender: user.gender,
+      bio: user.profile.bio,
+      onlineStatus: user.onlineStatus,
+      createdAt: user.createdAt
+    });
   },
 
   'GET /api/v1/users/:userId': (req, body, params) => {
@@ -211,6 +290,7 @@ const handlers = {
         status: 'SUCCESS'
       };
       coinTransactions.push(transaction);
+      saveDatabase();
 
       return json({
         message: 'Coins added successfully',
@@ -264,6 +344,7 @@ const handlers = {
       };
 
       calls.push(call);
+      saveDatabase();
 
       return json({
         message: 'Call initiated',
@@ -320,6 +401,7 @@ const handlers = {
         status: 'SUCCESS'
       };
       coinTransactions.push(transaction);
+      saveDatabase();
 
       return json({
         message: 'Call ended',
@@ -436,6 +518,24 @@ const handlers = {
   }
 };
 
+const testUsers = [
+  { name: 'Aarav (Test)', phoneNumber: 'test-male-1', gender: 'MALE', interests: ['Music', 'Sports'] },
+  { name: 'Rohan (Test)', phoneNumber: 'test-male-2', gender: 'MALE', interests: ['Travel', 'Movies'] },
+  { name: 'Ananya (Test)', phoneNumber: 'test-female-1', gender: 'FEMALE', interests: ['Music', 'Travel'] },
+  { name: 'Priya (Test)', phoneNumber: 'test-female-2', gender: 'FEMALE', interests: ['Movies', 'Sports'] }
+];
+
+for (const user of testUsers) {
+  if (Array.from(users.values()).some(existing => existing.phoneNumber === user.phoneNumber)) continue;
+  const result = handlers['POST /api/v1/users/register'](null, JSON.stringify({
+    ...user,
+    dob: '1998-01-01'
+  }));
+  if (result.statusCode !== 201) {
+    throw new Error(`Failed to create mock test user: ${result.body}`);
+  }
+}
+
 // Server
 const server = http.createServer((req, res) => {
   const parsedUrl = url.parse(req.url, true);
@@ -495,6 +595,8 @@ server.listen(PORT, () => {
   console.log(`   • GET  / (web UI)`);
   console.log(`   • GET  /api/v1/health`);
   console.log(`   • POST /api/v1/users/register`);
+  console.log(`   • GET  /api/v1/users`);
+  console.log(`   • GET  /api/v1/users/phone/:phoneNumber`);
   console.log(`   • GET  /api/v1/users/:userId`);
   console.log(`   • GET  /api/v1/wallet/:userId`);
   console.log(`   • POST /api/v1/wallet/:userId/add-coins`);
