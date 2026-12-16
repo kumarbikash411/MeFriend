@@ -46,6 +46,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [onlineUsers, setOnlineUsers] = useState([]);
   const [coins, setCoins] = useState(0);
+  const [storeProductsError, setStoreProductsError] = useState(null);
   const handleStorePurchase = async (purchase) => {
     if (!user?.userId || !purchase.purchaseToken) {
       Alert.alert('Purchase verification failed', 'The store did not return a verifiable purchase. No coins were added.');
@@ -87,7 +88,10 @@ export default function App() {
       setLoading(false);
       if (error.code !== 'user-cancelled') Alert.alert('Purchase failed', error.message || 'The store could not complete this purchase.');
     },
-    onError: (error) => console.warn('Store billing error:', error.message),
+    onError: (error) => {
+      console.warn('Store billing error:', error.message);
+      setStoreProductsError(error.message || 'The App Store could not load coin packs.');
+    },
   });
 
   const coinPacks = [
@@ -101,8 +105,10 @@ export default function App() {
 
   useEffect(() => {
     if (!storeConnected) return;
+    setStoreProductsError(null);
     fetchProducts({ skus: COIN_PRODUCT_IDS, type: 'in-app' }).catch((error) => {
       console.error('Could not load store coin products:', error);
+      setStoreProductsError(error.message || 'The App Store could not load coin packs.');
     });
   }, [storeConnected, fetchProducts]);
 
@@ -939,6 +945,9 @@ export default function App() {
 
   // SHOP SCREEN
   if (screen === 'shop' && user && wallet) {
+    const hasMissingStoreProducts = coinPacks.some(
+      (pack) => !storeProducts.some((product) => product.id === pack.productId),
+    );
     return (
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
@@ -962,6 +971,7 @@ export default function App() {
           <View style={styles.coinsGrid}>
             {coinPacks.map((pack) => {
               const storeProduct = storeProducts.find((item) => item.id === pack.productId);
+              const canBuyPack = storeConnected && !IS_LOCAL_MOCK_API && !!storeProduct && !loading;
               return (
               <TouchableOpacity
                 key={pack.id}
@@ -970,7 +980,7 @@ export default function App() {
                   pack.popular && styles.coinPackCardPopular
                 ]}
                 onPress={() => buyCoinPack(pack)}
-                disabled={loading}
+                disabled={!canBuyPack}
               >
                 {pack.popular && (
                   <View style={styles.popularBadge}>
@@ -981,11 +991,11 @@ export default function App() {
                 <Text style={styles.packCoins}>{pack.coins}</Text>
                 <Text style={styles.packLabel}>Coins</Text>
                 <View style={styles.packPriceContainer}>
-                  <Text style={styles.packPrice}>{storeProduct?.displayPrice || 'Price unavailable'}</Text>
+                  <Text style={styles.packPrice}>{storeProduct?.displayPrice || 'Unavailable'}</Text>
                 </View>
                 <TouchableOpacity
                   style={pack.popular ? styles.buyBtnPopular : styles.buyBtn}
-                  disabled={loading}
+                  disabled={!canBuyPack}
                 >
                   <Text style={pack.popular ? styles.buyBtnTextPopular : styles.buyBtnText}>Buy</Text>
                 </TouchableOpacity>
@@ -993,6 +1003,16 @@ export default function App() {
               );
             })}
           </View>
+
+          {(!storeConnected || hasMissingStoreProducts || IS_LOCAL_MOCK_API || storeProductsError) && (
+            <Text style={styles.storeUnavailableNotice}>
+              {IS_LOCAL_MOCK_API
+                ? 'Purchases are disabled because this build uses the demo server. Connect a live purchase-verification backend.'
+                : !storeConnected
+                  ? 'App Store billing is not connected. Install the MeFriend development build on a device with App Store services.'
+                  : storeProductsError || 'Some coin products are unavailable. Create and enable all coin products in App Store Connect, then reload this app.'}
+            </Text>
+          )}
 
           <Text style={styles.paymentCaption}>
             Secure checkout is handled by {Platform.OS === 'ios' ? 'the App Store' : 'Google Play'}. Available payment methods depend on your store account.
@@ -1904,6 +1924,15 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginHorizontal: 20,
     marginBottom: 16,
+    textAlign: 'center',
+  },
+  storeUnavailableNotice: {
+    color: Colors.darkGray,
+    fontSize: 12,
+    lineHeight: 18,
+    marginHorizontal: 24,
+    marginTop: 4,
+    marginBottom: 12,
     textAlign: 'center',
   },
   buyBtn: {
