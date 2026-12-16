@@ -95,12 +95,12 @@ export default function App() {
   });
 
   const coinPacks = [
-    { id: 1, productId: COIN_PRODUCT_IDS[0], coins: 60, label: 'Starter', emoji: '🌟' },
-    { id: 2, productId: COIN_PRODUCT_IDS[1], coins: 260, label: 'Basic', emoji: '⭐' },
-    { id: 3, productId: COIN_PRODUCT_IDS[2], coins: 700, label: 'Popular', emoji: '🔥', popular: true },
-    { id: 4, productId: COIN_PRODUCT_IDS[3], coins: 1500, label: 'Value', emoji: '💎' },
-    { id: 5, productId: COIN_PRODUCT_IDS[4], coins: 4000, label: 'Super', emoji: '👑' },
-    { id: 6, productId: COIN_PRODUCT_IDS[5], coins: 9000, label: 'Mega', emoji: '🚀' },
+    { id: 1, productId: COIN_PRODUCT_IDS[0], coins: 60, referencePrice: '₹10', label: 'Starter', emoji: '🌟' },
+    { id: 2, productId: COIN_PRODUCT_IDS[1], coins: 260, referencePrice: '₹40', label: 'Basic', emoji: '⭐' },
+    { id: 3, productId: COIN_PRODUCT_IDS[2], coins: 700, referencePrice: '₹99', label: 'Popular', emoji: '🔥', popular: true },
+    { id: 4, productId: COIN_PRODUCT_IDS[3], coins: 1500, referencePrice: '₹199', label: 'Value', emoji: '💎' },
+    { id: 5, productId: COIN_PRODUCT_IDS[4], coins: 4000, referencePrice: '₹499', label: 'Super', emoji: '👑' },
+    { id: 6, productId: COIN_PRODUCT_IDS[5], coins: 9000, referencePrice: '₹999', label: 'Mega', emoji: '🚀' },
   ];
 
   useEffect(() => {
@@ -991,7 +991,7 @@ export default function App() {
                 <Text style={styles.packCoins}>{pack.coins}</Text>
                 <Text style={styles.packLabel}>Coins</Text>
                 <View style={styles.packPriceContainer}>
-                  <Text style={styles.packPrice}>{storeProduct?.displayPrice || 'Unavailable'}</Text>
+                  <Text style={styles.packPrice}>{storeProduct?.displayPrice || pack.referencePrice}</Text>
                 </View>
                 <TouchableOpacity
                   style={pack.popular ? styles.buyBtnPopular : styles.buyBtn}
