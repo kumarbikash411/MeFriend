@@ -303,15 +303,16 @@ export default function App() {
   const buyCoinPack = async (pack) => {
     setLoading(true);
     try {
-      if (IS_LOCAL_MOCK_API) {
-        throw new Error('Live payments are disabled while using the local mock server. Configure EXPO_PUBLIC_API_URL to use the purchase-verifying backend first.');
-      }
       if (!storeConnected) {
-        throw new Error('Store billing is unavailable in Expo Go. Install the MeFriend development build to purchase coins.');
+        throw new Error(`${Platform.OS === 'ios' ? 'App Store' : 'Google Play'} billing is not connected. Use the MeFriend development build with store services enabled.`);
       }
       const product = storeProducts.find((item) => item.id === pack.productId);
       if (!product) {
-        throw new Error('This coin pack is not configured in App Store Connect or Google Play Console yet.');
+        const productConsole = Platform.OS === 'ios' ? 'App Store Connect' : 'Google Play Console';
+        throw new Error(`Coin pack ${pack.productId} is missing from ${productConsole}. Add and enable it there, then reload the app.`);
+      }
+      if (IS_LOCAL_MOCK_API) {
+        throw new Error('The demo server cannot verify real purchases. Configure the live purchase-verification backend first.');
       }
 
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -971,16 +972,13 @@ export default function App() {
           <View style={styles.coinsGrid}>
             {coinPacks.map((pack) => {
               const storeProduct = storeProducts.find((item) => item.id === pack.productId);
-              const canBuyPack = storeConnected && !IS_LOCAL_MOCK_API && !!storeProduct && !loading;
               return (
-              <TouchableOpacity
+              <View
                 key={pack.id}
                 style={[
                   styles.coinPackCard,
                   pack.popular && styles.coinPackCardPopular
                 ]}
-                onPress={() => buyCoinPack(pack)}
-                disabled={!canBuyPack}
               >
                 {pack.popular && (
                   <View style={styles.popularBadge}>
@@ -995,11 +993,12 @@ export default function App() {
                 </View>
                 <TouchableOpacity
                   style={pack.popular ? styles.buyBtnPopular : styles.buyBtn}
-                  disabled={!canBuyPack}
+                  onPress={() => buyCoinPack(pack)}
+                  disabled={loading}
                 >
                   <Text style={pack.popular ? styles.buyBtnTextPopular : styles.buyBtnText}>Buy</Text>
                 </TouchableOpacity>
-              </TouchableOpacity>
+              </View>
               );
             })}
           </View>
