@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
-      "supportsTabletMode": true,
+      "supportsTablet": true,
       "bundleIdentifier": "com.kumarbikash415.MeFriendApp"
     },
     "android": {
@@ -23,7 +23,7 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -47,6 +47,11 @@
     ],
     "experiments": {
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "8130a031-49a4-4173-9db3-a6cf7e144547"
+      }
     }
   }
 }
