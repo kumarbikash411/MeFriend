@@ -23,7 +23,10 @@ public class CallController {
     @PostMapping("/initiate")
     public ResponseEntity<CallResponse> initiateCall(
             @Valid @RequestBody CallInitiateRequest request) {
-        Call.CallType type = Call.CallType.valueOf(request.getCallType().toUpperCase());
+        Call.CallType type = switch (request.getCallType().toUpperCase()) {
+            case "VIDEO" -> Call.CallType.video;
+            default -> Call.CallType.audio;
+        };
         Call call = callService.initiateCall(request.getCallerId(), request.getCalleeId(), type);
         return ResponseEntity.status(HttpStatus.CREATED).body(callService.toCallResponse(call));
     }

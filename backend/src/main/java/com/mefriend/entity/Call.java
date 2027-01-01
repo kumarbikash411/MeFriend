@@ -7,6 +7,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -31,13 +33,15 @@ public class Call {
     @JoinColumn(name = "callee_id", nullable = false)
     private User callee;
 
-    @Column(nullable = false, length = 10)
+    @Column(nullable = false, columnDefinition = "call_type")
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     private CallType callType;
 
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, columnDefinition = "call_status")
     @Enumerated(EnumType.STRING)
-    private CallStatus status = CallStatus.INITIATED;
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    private CallStatus status = CallStatus.initiated;
 
     @Column(name = "is_free_call", nullable = false)
     private Boolean isFreCall = false;
@@ -69,10 +73,10 @@ public class Call {
     private LocalDateTime updatedAt;
 
     public enum CallType {
-        AUDIO, VIDEO
+        audio, video
     }
 
     public enum CallStatus {
-        INITIATED, RINGING, ACCEPTED, ENDED, MISSED, DECLINED
+        initiated, ringing, accepted, ended, missed, declined
     }
 }

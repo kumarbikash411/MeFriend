@@ -38,13 +38,13 @@ public class CallService {
         User callee = userRepository.findById(calleeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Callee not found"));
 
-        int coinsPerMinute = callType == Call.CallType.VIDEO ? videoRatePerMinute : audioRatePerMinute;
+        int coinsPerMinute = callType == Call.CallType.video ? videoRatePerMinute : audioRatePerMinute;
 
         Call call = Call.builder()
                 .caller(caller)
                 .callee(callee)
                 .callType(callType)
-                .status(Call.CallStatus.INITIATED)
+                .status(Call.CallStatus.initiated)
                 .isFreCall(false)
                 .coinsPerMinute(coinsPerMinute)
                 .durationSeconds(0)
@@ -59,7 +59,7 @@ public class CallService {
         Call call = callRepository.findById(callId)
                 .orElseThrow(() -> new ResourceNotFoundException("Call not found"));
 
-        call.setStatus(Call.CallStatus.ACCEPTED);
+        call.setStatus(Call.CallStatus.accepted);
         call.setCallStartTime(LocalDateTime.now());
         callRepository.save(call);
     }
@@ -69,7 +69,7 @@ public class CallService {
         Call call = callRepository.findById(callId)
                 .orElseThrow(() -> new ResourceNotFoundException("Call not found"));
 
-        call.setStatus(Call.CallStatus.ENDED);
+        call.setStatus(Call.CallStatus.ended);
         call.setCallEndTime(LocalDateTime.now());
         call.setDurationSeconds(durationSeconds);
 
@@ -97,7 +97,7 @@ public class CallService {
         Call call = callRepository.findById(callId)
                 .orElseThrow(() -> new ResourceNotFoundException("Call not found"));
 
-        call.setStatus(Call.CallStatus.DECLINED);
+        call.setStatus(Call.CallStatus.declined);
         callRepository.save(call);
     }
 
@@ -106,8 +106,8 @@ public class CallService {
                 .id(call.getId())
                 .callerId(call.getCaller().getId())
                 .calleeId(call.getCallee().getId())
-                .callType(call.getCallType().toString())
-                .status(call.getStatus().toString())
+                .callType(call.getCallType().toString().toUpperCase())
+                .status(call.getStatus().toString().toUpperCase())
                 .isFreCall(call.getIsFreCall())
                 .durationSeconds(call.getDurationSeconds())
                 .coinsCharged(call.getCoinsCharged())
