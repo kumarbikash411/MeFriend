@@ -46,7 +46,7 @@ public class User {
     @Column(nullable = false)
     private Integer age;
 
-    @Column(nullable = false, length = 10)
+    @Column(nullable = false, columnDefinition = "user_gender")
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     private UserGender gender;
@@ -57,7 +57,7 @@ public class User {
     @Column(length = 500)
     private String profilePhotoUrl;
 
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, columnDefinition = "user_status")
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     private UserStatus status = UserStatus.active;
