@@ -8,12 +8,10 @@ Create each ID as a **consumable** product in App Store Connect and as a **one-t
 
 | Product ID | Coins | Current reference price |
 | --- | ---: | ---: |
-| `com.mefriend.coins.60` | 60 | ₹10 |
-| `com.mefriend.coins.260` | 260 | ₹40 |
-| `com.mefriend.coins.700` | 700 | ₹99 |
-| `com.mefriend.coins.1500` | 1,500 | ₹199 |
-| `com.mefriend.coins.4000` | 4,000 | ₹499 |
-| `com.mefriend.coins.9000` | 9,000 | ₹999 |
+| `com.mefriend.coins.49` | 49 | ₹49 |
+| `com.mefriend.coins.99` | 99 | ₹99 |
+| `com.mefriend.coins.199` | 199 | ₹199 |
+| `com.mefriend.coins.499` | 499 | ₹499 |
 
 The IDs are already wired into the iOS and Android app code and the purchase-verification backend. The iOS bundle ID and Android package name are both `com.kumarbikash415.MeFriendApp`. Store products must still be created in each developer console; this repository cannot create them on your behalf.
 

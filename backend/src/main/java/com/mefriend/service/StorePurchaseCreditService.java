@@ -96,6 +96,10 @@ public class StorePurchaseCreditService {
 
     public CoinPack packForProduct(String productId) {
         Integer coins = switch (productId) {
+            case "com.mefriend.coins.49" -> 49;
+            case "com.mefriend.coins.99" -> 99;
+            case "com.mefriend.coins.199" -> 199;
+            case "com.mefriend.coins.499" -> 499;
             case "com.mefriend.coins.60" -> 60;
             case "com.mefriend.coins.260" -> 260;
             case "com.mefriend.coins.700" -> 700;

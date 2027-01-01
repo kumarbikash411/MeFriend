@@ -367,12 +367,10 @@ CREATE INDEX idx_notifications_created ON notifications(created_at);
 -- ============================================================================
 
 INSERT INTO coin_packs (name, coins, price_paise, display_badge, sort_order) VALUES
-('Starter', 60, 1000, NULL, 1),
-('Basic', 260, 4000, NULL, 2),
-('Popular', 700, 9900, 'Most Popular', 3),
-('Value', 1500, 19900, NULL, 4),
-('Super', 4000, 49900, 'Best Value', 5),
-('Mega', 9000, 99900, NULL, 6)
+('Starter', 49, 4900, NULL, 1),
+('Basic', 99, 9900, NULL, 2),
+('Popular', 199, 19900, 'Most Popular', 3),
+('Value', 499, 49900, 'Best Value', 4)
 ON CONFLICT DO NOTHING;
 
 -- ============================================================================

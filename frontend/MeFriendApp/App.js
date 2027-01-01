@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, TextInput, ScrollView, Alert, Image, FlatList, SafeAreaView, Dimensions, StatusBar, Platform } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, TextInput, ScrollView, Alert, Image, FlatList, SafeAreaView, Dimensions, StatusBar, Platform, Modal } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { useIAP } from 'expo-iap';
 
@@ -29,12 +29,10 @@ const RELEASE_API_CONFIGURATION_ERROR = !__DEV__ && (
         : null
 );
 const COIN_PRODUCT_IDS = [
-  'com.mefriend.coins.60',
-  'com.mefriend.coins.260',
-  'com.mefriend.coins.700',
-  'com.mefriend.coins.1500',
-  'com.mefriend.coins.4000',
-  'com.mefriend.coins.9000',
+  'com.mefriend.coins.49',
+  'com.mefriend.coins.99',
+  'com.mefriend.coins.199',
+  'com.mefriend.coins.499',
 ];
 const { width } = Dimensions.get('window');
 
@@ -95,6 +93,7 @@ export default function App() {
   const [onlineUsers, setOnlineUsers] = useState([]);
   const [coins, setCoins] = useState(0);
   const [storeProductsError, setStoreProductsError] = useState(null);
+  const [lowCoinSheet, setLowCoinSheet] = useState(null);
   const handleStorePurchase = async (purchase) => {
     if (!user?.userId || !purchase.purchaseToken) {
       Alert.alert('Purchase verification failed', 'The store did not return a verifiable purchase. No coins were added.');
@@ -122,6 +121,7 @@ export default function App() {
 
       await fetchWallet(user.userId);
       await finishTransaction({ purchase, isConsumable: true });
+      setLowCoinSheet(null);
       Alert.alert('Purchase complete', `${result.coinsAdded || 'Your'} coins were added to your wallet.`);
     } catch (error) {
       Alert.alert('Purchase pending', `${error.message} Your purchase was not marked complete. Contact support if you were charged.`);
@@ -143,12 +143,10 @@ export default function App() {
   });
 
   const coinPacks = [
-    { id: 1, productId: COIN_PRODUCT_IDS[0], coins: 60, referencePrice: '₹10', label: 'Starter', emoji: '🌟' },
-    { id: 2, productId: COIN_PRODUCT_IDS[1], coins: 260, referencePrice: '₹40', label: 'Basic', emoji: '⭐' },
-    { id: 3, productId: COIN_PRODUCT_IDS[2], coins: 700, referencePrice: '₹99', label: 'Popular', emoji: '🔥', popular: true },
-    { id: 4, productId: COIN_PRODUCT_IDS[3], coins: 1500, referencePrice: '₹199', label: 'Value', emoji: '💎' },
-    { id: 5, productId: COIN_PRODUCT_IDS[4], coins: 4000, referencePrice: '₹499', label: 'Super', emoji: '👑' },
-    { id: 6, productId: COIN_PRODUCT_IDS[5], coins: 9000, referencePrice: '₹999', label: 'Mega', emoji: '🚀' },
+    { id: 1, productId: 'com.mefriend.coins.49', coins: 49, referencePrice: '₹49', label: 'Starter', emoji: '🌟' },
+    { id: 2, productId: 'com.mefriend.coins.99', coins: 99, referencePrice: '₹99', label: 'Basic', emoji: '⭐' },
+    { id: 3, productId: 'com.mefriend.coins.199', coins: 199, referencePrice: '₹199', label: 'Popular', emoji: '🔥', popular: true },
+    { id: 4, productId: 'com.mefriend.coins.499', coins: 499, referencePrice: '₹499', label: 'Value', emoji: '💎', popular: true },
   ];
 
   useEffect(() => {
@@ -308,7 +306,11 @@ export default function App() {
   const initiateCall = async (calleeId, callType = 'AUDIO') => {
     const callCost = callType === 'VIDEO' ? 20 : 10;
     if (!wallet || wallet.coinBalance < callCost) {
-      Alert.alert('Low Coins', `💰 Need ${callCost} coins to make this simulated call!`);
+      setLowCoinSheet({
+        neededCoins: Math.max(callCost - (wallet?.coinBalance || 0), 1),
+        callCost,
+        callType,
+      });
       return;
     }
 
@@ -390,6 +392,70 @@ export default function App() {
       Alert.alert('Checkout unavailable', error.message);
     }
   };
+
+  const renderLowCoinSheet = () => (
+    <Modal
+      visible={Boolean(lowCoinSheet)}
+      transparent
+      animationType="slide"
+      onRequestClose={() => setLowCoinSheet(null)}
+    >
+      <View style={styles.lowCoinOverlay}>
+        <View style={styles.lowCoinSheet}>
+          <View style={styles.lowCoinHandle} />
+          <Text style={styles.lowCoinTitle}>You need{'\n'}more coins</Text>
+          <Text style={styles.lowCoinSubtitle}>
+            Add {lowCoinSheet?.neededCoins || 1} more coins to keep talking.
+          </Text>
+          <View style={styles.lowCoinGrid}>
+            {coinPacks.map((pack) => {
+              const storeProduct = storeProducts.find((item) => item.id === pack.productId);
+              return (
+                <TouchableOpacity
+                  key={pack.id}
+                  style={[
+                    styles.lowCoinPack,
+                    pack.popular && styles.lowCoinPackPopular,
+                  ]}
+                  onPress={() => buyCoinPack(pack)}
+                  disabled={loading}
+                >
+                  {pack.popular && (
+                    <View style={styles.lowCoinPopularBadge}>
+                      <Text style={styles.lowCoinPopularText}>POPULAR</Text>
+                    </View>
+                  )}
+                  <Text style={styles.lowCoinEmoji}>{pack.emoji}</Text>
+                  <Text style={styles.lowCoinAmount}>{pack.coins}</Text>
+                  <Text style={styles.lowCoinLabel}>coins</Text>
+                  <View style={styles.lowCoinPriceButton}>
+                    <Text style={styles.lowCoinPrice}>
+                      {storeProduct?.displayPrice || pack.referencePrice}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <TouchableOpacity
+            style={styles.lowCoinShopLink}
+            onPress={() => {
+              setLowCoinSheet(null);
+              setScreen('shop');
+            }}
+          >
+            <Text style={styles.lowCoinShopLinkText}>See all packs</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.lowCoinClose}
+            onPress={() => setLowCoinSheet(null)}
+          >
+            <Text style={styles.lowCoinCloseText}>Close</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
 
   // ==================== RENDER SCREENS ====================
 
@@ -524,7 +590,9 @@ export default function App() {
   // DASHBOARD SCREEN
   if (screen === 'dashboard' && user && wallet) {
     return (
-      <SafeAreaView style={styles.container}>
+      <>
+        {renderLowCoinSheet()}
+        <SafeAreaView style={styles.container}>
         <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
         <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
           {/* Header */}
@@ -641,7 +709,8 @@ export default function App() {
             <Text style={styles.navLabel}>Shop</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+        </SafeAreaView>
+      </>
     );
   }
 
@@ -649,7 +718,9 @@ export default function App() {
   // FRIENDS SCREEN
   if (screen === 'friends' && user) {
     return (
-      <SafeAreaView style={styles.container}>
+      <>
+        {renderLowCoinSheet()}
+        <SafeAreaView style={styles.container}>
         <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
         <View style={styles.screenHeader}>
           <TouchableOpacity onPress={() => setScreen('dashboard')}>
@@ -740,7 +811,8 @@ export default function App() {
             <Text style={styles.navLabel}>Shop</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+        </SafeAreaView>
+      </>
     );
   }
 
@@ -1122,6 +1194,116 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.softBg,
+  },
+  lowCoinOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(11, 13, 35, 0.42)',
+  },
+  lowCoinSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: 24,
+    paddingTop: 10,
+    paddingBottom: 20,
+  },
+  lowCoinHandle: {
+    alignSelf: 'center',
+    width: 44,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#D7D8E0',
+    marginBottom: 18,
+  },
+  lowCoinTitle: {
+    color: Colors.primary,
+    fontSize: 36,
+    lineHeight: 40,
+    fontWeight: '900',
+  },
+  lowCoinSubtitle: {
+    color: '#5B6078',
+    fontSize: 17,
+    marginTop: 8,
+    marginBottom: 18,
+  },
+  lowCoinGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+  },
+  lowCoinPack: {
+    width: '48%',
+    minHeight: 180,
+    borderWidth: 2,
+    borderColor: '#E5E7EF',
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+    backgroundColor: '#FFFFFF',
+  },
+  lowCoinPackPopular: {
+    borderColor: '#FFC107',
+  },
+  lowCoinPopularBadge: {
+    position: 'absolute',
+    top: -10,
+    right: 12,
+    backgroundColor: Colors.primary,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  lowCoinPopularText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  lowCoinEmoji: {
+    fontSize: 38,
+  },
+  lowCoinAmount: {
+    color: Colors.primary,
+    fontSize: 25,
+    fontWeight: '900',
+  },
+  lowCoinLabel: {
+    color: '#8A8FA3',
+    marginBottom: 10,
+  },
+  lowCoinPriceButton: {
+    width: '82%',
+    borderRadius: 12,
+    backgroundColor: '#EEF0F5',
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  lowCoinPrice: {
+    color: Colors.primary,
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  lowCoinShopLink: {
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  lowCoinShopLinkText: {
+    color: '#5558C9',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  lowCoinClose: {
+    backgroundColor: Colors.primary,
+    borderRadius: 28,
+    alignItems: 'center',
+    paddingVertical: 15,
+  },
+  lowCoinCloseText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
   },
   scrollView: {
     flex: 1,
