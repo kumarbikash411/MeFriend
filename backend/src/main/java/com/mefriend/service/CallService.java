@@ -101,7 +101,7 @@ public class CallService {
         callRepository.save(call);
     }
 
-    private CallResponse convertToCallResponse(Call call) {
+    public CallResponse toCallResponse(Call call) {
         return CallResponse.builder()
                 .id(call.getId())
                 .callerId(call.getCaller().getId())

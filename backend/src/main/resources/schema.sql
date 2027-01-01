@@ -373,6 +373,34 @@ INSERT INTO coin_packs (name, coins, price_paise, display_badge, sort_order) VAL
 ('Value', 499, 49900, 'Best Value', 4)
 ON CONFLICT DO NOTHING;
 
+-- Test profiles for in-app call testing
+INSERT INTO users (id, phone_number, name, age, gender, bio, profile_photo_url, status, is_verified)
+VALUES
+('10000000-0000-4000-8000-000000000001', '9000000001', 'Aarohi', 23, 'F', 'Music lover and coffee enthusiast', 'https://randomuser.me/api/portraits/women/44.jpg', 'active', TRUE),
+('10000000-0000-4000-8000-000000000002', '9000000002', 'Ananya', 21, 'F', 'Dance, travel and movies', 'https://randomuser.me/api/portraits/women/68.jpg', 'active', TRUE),
+('10000000-0000-4000-8000-000000000003', '9000000003', 'Priya', 25, 'F', 'Fitness and tech conversation', 'https://randomuser.me/api/portraits/women/32.jpg', 'active', TRUE),
+('10000000-0000-4000-8000-000000000004', '9000000004', 'Arjun', 24, 'M', 'Cricket fan and gamer', 'https://randomuser.me/api/portraits/men/32.jpg', 'active', TRUE),
+('10000000-0000-4000-8000-000000000005', '9000000005', 'Kabir', 27, 'M', 'Photography and travel', 'https://randomuser.me/api/portraits/men/46.jpg', 'active', TRUE),
+('10000000-0000-4000-8000-000000000006', '9000000006', 'Rohan', 22, 'M', 'Music and startup ideas', 'https://randomuser.me/api/portraits/men/75.jpg', 'active', TRUE)
+ON CONFLICT (phone_number) DO UPDATE SET
+    name = EXCLUDED.name,
+    age = EXCLUDED.age,
+    gender = EXCLUDED.gender,
+    bio = EXCLUDED.bio,
+    profile_photo_url = EXCLUDED.profile_photo_url,
+    status = EXCLUDED.status,
+    is_verified = EXCLUDED.is_verified;
+
+INSERT INTO user_profiles (user_id, languages, interests, is_online)
+SELECT id, ARRAY['English', 'Hindi'], ARRAY['Music', 'Movies'], TRUE
+FROM users WHERE phone_number IN ('9000000001','9000000002','9000000003','9000000004','9000000005','9000000006')
+ON CONFLICT (user_id) DO UPDATE SET is_online = TRUE;
+
+INSERT INTO wallets (user_id, coin_balance, total_coins_earned, total_coins_spent)
+SELECT id, 500, 500, 0
+FROM users WHERE phone_number IN ('9000000001','9000000002','9000000003','9000000004','9000000005','9000000006')
+ON CONFLICT (user_id) DO NOTHING;
+
 -- ============================================================================
 -- TRIGGERS (for updated_at fields)
 -- ============================================================================

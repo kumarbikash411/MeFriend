@@ -1,8 +1,11 @@
 package com.mefriend.controller;
 
+import com.mefriend.dto.CallInitiateRequest;
+import com.mefriend.dto.CallEndRequest;
 import com.mefriend.dto.CallResponse;
 import com.mefriend.entity.Call;
 import com.mefriend.service.CallService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,13 +21,11 @@ public class CallController {
     private final CallService callService;
 
     @PostMapping("/initiate")
-    public ResponseEntity<Void> initiateCall(
-            @RequestParam UUID callerId,
-            @RequestParam UUID calleeId,
-            @RequestParam String callType) {
-        Call.CallType type = Call.CallType.valueOf(callType.toUpperCase());
-        callService.initiateCall(callerId, calleeId, type);
-        return ResponseEntity.status(HttpStatus.CREATED).build();
+    public ResponseEntity<CallResponse> initiateCall(
+            @Valid @RequestBody CallInitiateRequest request) {
+        Call.CallType type = Call.CallType.valueOf(request.getCallType().toUpperCase());
+        Call call = callService.initiateCall(request.getCallerId(), request.getCalleeId(), type);
+        return ResponseEntity.status(HttpStatus.CREATED).body(callService.toCallResponse(call));
     }
 
     @PostMapping("/{callId}/accept")
@@ -36,8 +37,8 @@ public class CallController {
     @PostMapping("/{callId}/end")
     public ResponseEntity<Void> endCall(
             @PathVariable UUID callId,
-            @RequestParam int durationSeconds) {
-        callService.endCall(callId, durationSeconds);
+            @Valid @RequestBody CallEndRequest request) {
+        callService.endCall(callId, request.getDurationSeconds());
         return ResponseEntity.ok().build();
     }
 

@@ -327,14 +327,14 @@ export default function App() {
       });
 
       const call = await response.json();
-      if (!response.ok) throw new Error(call.error || 'Call failed');
-      if (!call.call?.id) throw new Error('Call response is missing an ID');
+      if (!response.ok) throw new Error(call.message || call.error || 'Call failed');
+      if (!call.id) throw new Error('Call response is missing an ID');
 
       Alert.alert('📞 Simulated Call Started', `${callType === 'AUDIO' ? '🎙️ Audio' : '📹 Video'} call simulation started (30 sec). No live media is transmitted.`);
       
       setTimeout(async () => {
         try {
-          const endResponse = await fetch(`${API_URL}/calls/${call.call.id}/end`, {
+          const endResponse = await fetch(`${API_URL}/calls/${call.id}/end`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ durationSeconds: 30 })
@@ -640,7 +640,11 @@ export default function App() {
               ListEmptyComponent={<Text style={styles.emptyOnlineText}>No one is online right now. Check back soon!</Text>}
               renderItem={({ item }) => (
                 <View style={styles.friendCard}>
-                  <Text style={styles.friendAvatar}>{item.gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                  {item.profilePhotoUrl ? (
+                    <Image source={{ uri: item.profilePhotoUrl }} style={styles.friendAvatar} />
+                  ) : (
+                    <Text style={styles.friendAvatar}>{item.gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                  )}
                   <Text style={styles.friendName} numberOfLines={1}>{item.name?.split(' ')[0]}</Text>
                   <Text style={styles.friendAge}>{item.age}y</Text>
                   <View style={styles.friendActions}>
@@ -669,7 +673,11 @@ export default function App() {
             <Text style={styles.sectionTitle}>✨ Suggested for You</Text>
             {users.slice(0, 3).map((friend) => (
               <View key={friend.userId} style={styles.suggestedCard}>
-                <Text style={styles.suggestedAvatar}>{friend.gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                {friend.profilePhotoUrl ? (
+                  <Image source={{ uri: friend.profilePhotoUrl }} style={styles.suggestedAvatar} />
+                ) : (
+                  <Text style={styles.suggestedAvatar}>{friend.gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                )}
                 <View style={styles.suggestedInfo}>
                   <Text style={styles.suggestedName}>{friend.name}</Text>
                   <Text style={styles.suggestedMeta}>{friend.interests?.join(', ')}</Text>
@@ -759,7 +767,11 @@ export default function App() {
             {users.map((friend) => (
               <View key={friend.userId} style={styles.friendRow}>
                 <View style={styles.friendRowLeft}>
-                  <Text style={styles.friendRowAvatar}>{friend.gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                  {friend.profilePhotoUrl ? (
+                    <Image source={{ uri: friend.profilePhotoUrl }} style={styles.friendRowAvatar} />
+                  ) : (
+                    <Text style={styles.friendRowAvatar}>{friend.gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                  )}
                   <View style={styles.friendRowInfo}>
                     <Text style={styles.friendRowName}>{friend.name}</Text>
                     <Text style={styles.friendRowMeta}>

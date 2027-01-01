@@ -28,7 +28,9 @@ public class SecurityConfig {
                                 "/v1/users/register",
                                 "/api/v1/users/register",
                                 "/v1/purchases/verify",
-                                "/api/v1/purchases/verify").permitAll()
+                                "/api/v1/purchases/verify",
+                                "/v1/calls/**",
+                                "/api/v1/calls/**").permitAll()
                         .anyRequest().authenticated())
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .build();
