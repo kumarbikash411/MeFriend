@@ -2,6 +2,7 @@ package com.mefriend.controller;
 
 import com.mefriend.dto.UserRegistrationRequest;
 import com.mefriend.dto.UserResponse;
+import com.mefriend.dto.LoginRequest;
 import com.mefriend.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,11 @@ public class UserController {
     public ResponseEntity<UserResponse> registerUser(@Valid @RequestBody UserRegistrationRequest request) {
         UserResponse response = userService.registerUser(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<UserResponse> login(@RequestBody LoginRequest request) {
+        return ResponseEntity.ok(userService.login(request.getPhoneNumber()));
     }
 
     @GetMapping("/{userId}")

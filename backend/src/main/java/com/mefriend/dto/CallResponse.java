@@ -17,6 +17,7 @@ public class CallResponse {
     private UUID id;
     private UUID callerId;
     private UUID calleeId;
+    private String callerName;
     private String callType;
     private String status;
     private Boolean isFreCall;
@@ -25,9 +26,4 @@ public class CallResponse {
     private LocalDateTime callStartTime;
     private LocalDateTime callEndTime;
     private LocalDateTime createdAt;
-    private String agoraChannelId;
-    private String agoraToken;
-    private Integer callerUid;
-    private String calleeToken;
-    private Integer calleeUid;
 }

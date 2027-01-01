@@ -16,9 +16,6 @@ import java.util.UUID;
 public class CallInitiateRequest {
 
     @NotNull
-    private UUID callerId;
-
-    @NotNull
     private UUID calleeId;
 
     @NotBlank
