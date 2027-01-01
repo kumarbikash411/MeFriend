@@ -1,7 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, TextInput, ScrollView, Alert, Image, FlatList, SafeAreaView, Dimensions, StatusBar, Platform, Modal } from 'react-native';
+import { StyleSheet, Text, View, TouchableOpacity, TextInput, ScrollView, Alert, Image, FlatList, SafeAreaView, Dimensions, StatusBar, Platform, Modal, PermissionsAndroid } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { useIAP } from 'expo-iap';
+import {
+  createAgoraRtcEngine,
+  ChannelProfileType,
+  ClientRoleType,
+  RtcSurfaceView,
+  VideoSourceType,
+} from 'react-native-agora';
 
 // Localhost is useful for development, but on a release build it points to the
 // user's phone. Keep a missing production URL empty so the release guard below
@@ -94,6 +101,9 @@ export default function App() {
   const [coins, setCoins] = useState(0);
   const [storeProductsError, setStoreProductsError] = useState(null);
   const [lowCoinSheet, setLowCoinSheet] = useState(null);
+  const [activeCall, setActiveCall] = useState(null);
+  const [remoteUid, setRemoteUid] = useState(null);
+  const rtcEngineRef = React.useRef(null);
   const handleStorePurchase = async (purchase) => {
     if (!user?.userId || !purchase.purchaseToken) {
       Alert.alert('Purchase verification failed', 'The store did not return a verifiable purchase. No coins were added.');
@@ -175,6 +185,38 @@ export default function App() {
       }
     }, 2000);
   }, []);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    let cancelled = false;
+
+    const pollIncomingCalls = async () => {
+      if (activeCall) return;
+      try {
+        const response = await fetch(`${API_URL}/calls/incoming/${user.userId}`);
+        if (!response.ok) return;
+        const calls = await response.json();
+        if (cancelled || !Array.isArray(calls) || calls.length === 0) return;
+
+        const call = calls[0];
+        const acceptResponse = await fetch(`${API_URL}/calls/${call.id}/accept`, {
+          method: 'POST',
+        });
+        if (!acceptResponse.ok) return;
+        const acceptedCall = await acceptResponse.json();
+        await joinAgoraCall(acceptedCall, acceptedCall.callType, true);
+      } catch (error) {
+        console.error('Incoming call error:', error);
+      }
+    };
+
+    pollIncomingCalls();
+    const interval = setInterval(pollIncomingCalls, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [user, activeCall]);
 
   const checkHealth = async () => {
     if (!API_URL) return;
@@ -303,6 +345,61 @@ export default function App() {
     }
   };
 
+  const joinAgoraCall = async (call, callType, isCallee = false) => {
+    const appId = process.env.EXPO_PUBLIC_AGORA_APP_ID;
+    if (!appId) throw new Error('Agora App ID is not configured in this app build.');
+
+    if (Platform.OS === 'android') {
+      const permissions = [
+        PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+        PermissionsAndroid.PERMISSIONS.CAMERA,
+      ];
+      const grants = await PermissionsAndroid.requestMultiple(permissions);
+      if (Object.values(grants).some((result) => result !== PermissionsAndroid.RESULTS.GRANTED)) {
+        throw new Error('Microphone and camera permission are required for calls.');
+      }
+    }
+
+    const engine = rtcEngineRef.current || createAgoraRtcEngine();
+    rtcEngineRef.current = engine;
+    engine.registerEventHandler({
+      onJoinChannelSuccess: () => {},
+      onUserJoined: (_connection, uid) => setRemoteUid(uid),
+      onUserOffline: () => setRemoteUid(null),
+      onError: (error) => console.error('Agora RTC error:', error),
+    });
+    engine.initialize({
+      appId,
+      channelProfile: ChannelProfileType.ChannelProfileCommunication,
+    });
+    engine.enableAudio();
+    engine.enableVideo();
+    engine.enableLocalAudio(true);
+    engine.enableLocalVideo(callType === 'VIDEO');
+
+    const uid = isCallee ? call.calleeUid : call.callerUid;
+    const token = isCallee ? call.calleeToken : call.agoraToken;
+    engine.joinChannel(token, call.agoraChannelId, uid, {
+      channelProfile: ChannelProfileType.ChannelProfileCommunication,
+      clientRoleType: ClientRoleType.ClientRoleBroadcaster,
+      publishMicrophoneTrack: true,
+      publishCameraTrack: callType === 'VIDEO',
+      autoSubscribeAudio: true,
+      autoSubscribeVideo: callType === 'VIDEO',
+    });
+    setActiveCall({ ...call, callType });
+  };
+
+  const leaveActiveCall = async () => {
+    if (rtcEngineRef.current) {
+      rtcEngineRef.current.leaveChannel();
+      rtcEngineRef.current.release();
+      rtcEngineRef.current = null;
+    }
+    setRemoteUid(null);
+    setActiveCall(null);
+  };
+
   const initiateCall = async (calleeId, callType = 'AUDIO') => {
     const callCost = callType === 'VIDEO' ? 20 : 10;
     if (!wallet || wallet.coinBalance < callCost) {
@@ -330,7 +427,9 @@ export default function App() {
       if (!response.ok) throw new Error(call.message || call.error || 'Call failed');
       if (!call.id) throw new Error('Call response is missing an ID');
 
-      Alert.alert('📞 Simulated Call Started', `${callType === 'AUDIO' ? '🎙️ Audio' : '📹 Video'} call simulation started (30 sec). No live media is transmitted.`);
+      await joinAgoraCall(call, callType, false);
+
+      Alert.alert('📞 Call Connected', `Live ${callType === 'AUDIO' ? 'audio' : 'video'} call started.`);
       
       setTimeout(async () => {
         try {
@@ -392,6 +491,46 @@ export default function App() {
       Alert.alert('Checkout unavailable', error.message);
     }
   };
+
+  const renderActiveCall = () => (
+    <Modal
+      visible={Boolean(activeCall)}
+      transparent={false}
+      animationType="fade"
+      onRequestClose={leaveActiveCall}
+    >
+      <SafeAreaView style={styles.activeCallContainer}>
+        <StatusBar barStyle="light-content" backgroundColor="#090B1A" />
+        {activeCall?.callType === 'VIDEO' ? (
+          <View style={styles.activeCallVideoArea}>
+            {remoteUid ? (
+              <RtcSurfaceView
+                canvas={{ uid: remoteUid }}
+                style={styles.activeCallRemoteVideo}
+              />
+            ) : (
+              <View style={[styles.activeCallRemoteVideo, styles.activeCallWaiting]}>
+                <Text style={styles.activeCallWaitingText}>Waiting for the other person...</Text>
+              </View>
+            )}
+            <View style={styles.activeCallLocalVideo}>
+              <RtcSurfaceView canvas={{ uid: 0 }} style={styles.activeCallLocalVideoInner} />
+            </View>
+          </View>
+        ) : (
+          <View style={styles.activeCallAudioArea}>
+            <Text style={styles.activeCallAudioIcon}>🎙️</Text>
+            <Text style={styles.activeCallTitle}>
+              {remoteUid ? 'Connected' : 'Connecting...'}
+            </Text>
+          </View>
+        )}
+        <TouchableOpacity style={styles.activeCallEnd} onPress={leaveActiveCall}>
+          <Text style={styles.activeCallEndText}>End Call</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    </Modal>
+  );
 
   const renderLowCoinSheet = () => (
     <Modal
@@ -591,6 +730,7 @@ export default function App() {
   if (screen === 'dashboard' && user && wallet) {
     return (
       <>
+        {renderActiveCall()}
         {renderLowCoinSheet()}
         <SafeAreaView style={styles.container}>
         <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
@@ -727,6 +867,7 @@ export default function App() {
   if (screen === 'friends' && user) {
     return (
       <>
+        {renderActiveCall()}
         {renderLowCoinSheet()}
         <SafeAreaView style={styles.container}>
         <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
@@ -1202,6 +1343,63 @@ export default function App() {
 
 
 const styles = StyleSheet.create({
+  activeCallContainer: {
+    flex: 1,
+    backgroundColor: '#090B1A',
+  },
+  activeCallVideoArea: {
+    flex: 1,
+  },
+  activeCallRemoteVideo: {
+    flex: 1,
+  },
+  activeCallWaiting: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeCallWaitingText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+  },
+  activeCallLocalVideo: {
+    position: 'absolute',
+    right: 16,
+    top: 16,
+    width: 120,
+    height: 180,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  activeCallLocalVideoInner: {
+    flex: 1,
+  },
+  activeCallAudioArea: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeCallAudioIcon: {
+    fontSize: 80,
+  },
+  activeCallTitle: {
+    color: '#FFFFFF',
+    fontSize: 24,
+    fontWeight: '800',
+    marginTop: 20,
+  },
+  activeCallEnd: {
+    marginHorizontal: 40,
+    marginBottom: 30,
+    backgroundColor: '#E53935',
+    borderRadius: 28,
+    alignItems: 'center',
+    paddingVertical: 16,
+  },
+  activeCallEndText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+  },
   // ==================== CONTAINERS ====================
   container: {
     flex: 1,

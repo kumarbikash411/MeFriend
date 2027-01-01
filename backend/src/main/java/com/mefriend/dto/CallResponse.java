@@ -25,4 +25,9 @@ public class CallResponse {
     private LocalDateTime callStartTime;
     private LocalDateTime callEndTime;
     private LocalDateTime createdAt;
+    private String agoraChannelId;
+    private String agoraToken;
+    private Integer callerUid;
+    private String calleeToken;
+    private Integer calleeUid;
 }

@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
+import java.util.List;
 
 @RestController
 @RequestMapping("/v1/calls")
@@ -31,10 +32,15 @@ public class CallController {
         return ResponseEntity.status(HttpStatus.CREATED).body(callService.toCallResponse(call));
     }
 
+    @GetMapping("/incoming/{calleeId}")
+    public ResponseEntity<List<CallResponse>> getIncomingCalls(@PathVariable UUID calleeId) {
+        return ResponseEntity.ok(callService.getIncomingCalls(calleeId));
+    }
+
     @PostMapping("/{callId}/accept")
-    public ResponseEntity<Void> acceptCall(@PathVariable UUID callId) {
-        callService.acceptCall(callId);
-        return ResponseEntity.ok().build();
+    public ResponseEntity<CallResponse> acceptCall(@PathVariable UUID callId) {
+        Call call = callService.acceptCall(callId);
+        return ResponseEntity.ok(callService.toCallResponse(call));
     }
 
     @PostMapping("/{callId}/end")
