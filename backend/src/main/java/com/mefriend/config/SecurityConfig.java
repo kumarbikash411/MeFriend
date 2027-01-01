@@ -22,6 +22,8 @@ public class SecurityConfig {
                                 "/api/v1/health/**",
                                 "/v1/users/phone/**",
                                 "/api/v1/users/phone/**",
+                                "/v1/users",
+                                "/api/v1/users",
                                 "/v1/wallet/**",
                                 "/api/v1/wallet/**").permitAll()
                         .requestMatchers(HttpMethod.POST,
