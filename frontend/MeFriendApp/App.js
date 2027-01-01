@@ -3,8 +3,31 @@ import { StyleSheet, Text, View, TouchableOpacity, TextInput, ScrollView, Alert,
 import * as Crypto from 'expo-crypto';
 import { useIAP } from 'expo-iap';
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
+// Localhost is useful for development, but on a release build it points to the
+// user's phone. Keep a missing production URL empty so the release guard below
+// can explain the configuration issue instead of attempting a local request.
+const API_URL = process.env.EXPO_PUBLIC_API_URL
+  || (__DEV__ ? 'http://localhost:8080/api/v1' : 'https://mefriend-production.up.railway.app/api/v1');
 const IS_LOCAL_MOCK_API = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/api\/v1\/?$/i.test(API_URL);
+const API_URL_HOST = (() => {
+  try {
+    return new URL(API_URL).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+})();
+const IS_RAILWAY_PRIVATE_HOST = API_URL_HOST.endsWith('.railway.internal');
+const RELEASE_API_CONFIGURATION_ERROR = !__DEV__ && (
+  !API_URL
+    ? 'This build is missing EXPO_PUBLIC_API_URL. Set it to the backend service public HTTPS API address and rebuild.'
+    : IS_LOCAL_MOCK_API
+    ? 'This build points to localhost, which is only inside this phone. Set EXPO_PUBLIC_API_URL to the backend service public HTTPS address and rebuild.'
+    : IS_RAILWAY_PRIVATE_HOST
+      ? 'This build points to a private Railway address. Set EXPO_PUBLIC_API_URL to the backend service public HTTPS domain, not the database address, and rebuild.'
+      : !API_URL.startsWith('https://') || !API_URL_HOST
+        ? 'This build needs the backend service public HTTPS API address in EXPO_PUBLIC_API_URL. A PostgreSQL connection string is not an app API address.'
+        : null
+);
 const COIN_PRODUCT_IDS = [
   'com.mefriend.coins.60',
   'com.mefriend.coins.260',
@@ -14,6 +37,31 @@ const COIN_PRODUCT_IDS = [
   'com.mefriend.coins.9000',
 ];
 const { width } = Dimensions.get('window');
+
+const readApiResponse = async (response, fallbackMessage) => {
+  const body = await response.text();
+  let data = null;
+
+  if (body.trim()) {
+    try {
+      data = JSON.parse(body);
+    } catch {
+      throw new Error(`The server returned an invalid response (HTTP ${response.status}). Please try again later.`);
+    }
+  }
+
+  if (!response.ok) {
+    throw new Error(data?.message || data?.error || `${fallbackMessage} (HTTP ${response.status})`);
+  }
+
+  if (data === null) {
+    throw new Error(
+      `The server returned an empty response (HTTP ${response.status}). Your account may have been created; try signing in before submitting registration again.`
+    );
+  }
+
+  return data;
+};
 
 // Color Scheme - Modern & Beautiful
 const Colors = {
@@ -90,7 +138,7 @@ export default function App() {
     },
     onError: (error) => {
       console.warn('Store billing error:', error.message);
-      setStoreProductsError(error.message || 'The App Store could not load coin packs.');
+      setStoreProductsError(error.message || `${Platform.OS === 'ios' ? 'App Store' : 'Google Play'} could not load coin packs.`);
     },
   });
 
@@ -108,7 +156,7 @@ export default function App() {
     setStoreProductsError(null);
     fetchProducts({ skus: COIN_PRODUCT_IDS, type: 'in-app' }).catch((error) => {
       console.error('Could not load store coin products:', error);
-      setStoreProductsError(error.message || 'The App Store could not load coin packs.');
+      setStoreProductsError(error.message || `${Platform.OS === 'ios' ? 'App Store' : 'Google Play'} could not load coin packs.`);
     });
   }, [storeConnected, fetchProducts]);
 
@@ -131,6 +179,7 @@ export default function App() {
   }, []);
 
   const checkHealth = async () => {
+    if (!API_URL) return;
     try {
       const response = await fetch(`${API_URL}/health`);
       await response.json();
@@ -142,6 +191,10 @@ export default function App() {
   const registerUser = async () => {
     if (!name || !phone || !dob) {
       Alert.alert('Error', 'Please fill all fields');
+      return;
+    }
+    if (RELEASE_API_CONFIGURATION_ERROR) {
+      Alert.alert('Server not configured', RELEASE_API_CONFIGURATION_ERROR);
       return;
     }
 
@@ -161,8 +214,7 @@ export default function App() {
         })
       });
 
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Registration failed');
+      const data = await readApiResponse(response, 'Registration failed');
       const registeredUser = data.user || data;
       const registeredUserId = registeredUser.id || registeredUser.userId;
       if (!registeredUserId || typeof registeredUser.name !== 'string') {
@@ -196,12 +248,15 @@ export default function App() {
       Alert.alert('Phone number required', 'Enter the phone number you used to register.');
       return;
     }
+    if (RELEASE_API_CONFIGURATION_ERROR) {
+      Alert.alert('Server not configured', RELEASE_API_CONFIGURATION_ERROR);
+      return;
+    }
 
     setLoading(true);
     try {
       const response = await fetch(`${API_URL}/users/phone/${encodeURIComponent(phoneNumber)}`);
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'No account found for that phone number.');
+      const data = await readApiResponse(response, 'No account found for that phone number.');
       const signedInUser = data.user || data;
       const userId = signedInUser.id || signedInUser.userId;
       if (!userId || !signedInUser.name) throw new Error('Sign in returned an invalid account.');
@@ -1008,8 +1063,8 @@ export default function App() {
               {IS_LOCAL_MOCK_API
                 ? 'Purchases are disabled because this build uses the demo server. Connect a live purchase-verification backend.'
                 : !storeConnected
-                  ? 'App Store billing is not connected. Install the MeFriend development build on a device with App Store services.'
-                  : storeProductsError || 'Some coin products are unavailable. Create and enable all coin products in App Store Connect, then reload this app.'}
+                  ? `${Platform.OS === 'ios' ? 'App Store' : 'Google Play'} billing is not connected. Install the MeFriend development build on a device with store services.`
+                  : storeProductsError || `Some coin products are unavailable. Create and activate the coin products in ${Platform.OS === 'ios' ? 'App Store Connect' : 'Google Play Console'}, then reload this app.`}
             </Text>
           )}
 
