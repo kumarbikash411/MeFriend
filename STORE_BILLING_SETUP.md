@@ -21,7 +21,7 @@ You need a role that can manage in-app purchases and an active Paid Apps Agreeme
 
 1. Open [App Store Connect](https://appstoreconnect.apple.com/) and select **MeFriendApp**.
 2. Open **Monetization → In-App Purchases**, choose **+**, and select **Consumable**.
-3. Create each product ID from the table above. Use names such as **60 Coins** and descriptions such as **60 coins for use in MeFriend**.
+3. Create each product ID from the table above. Use names such as **49 Coins** and descriptions such as **49 coins for use in MeFriend**.
 4. Set the India price for each product to the intended price, add the required localization and review information, and save it.
 5. Complete the Paid Apps Agreement and banking/tax details under **Business** so Apple can pay the developer proceeds.
 6. Submit the first consumable IAP with a new app version for App Review. Apple notes that metadata can take up to an hour to appear in sandbox.
@@ -34,10 +34,17 @@ The MeFriend app record in Play Console must use package `com.kumarbikash415.MeF
 
 1. Open [Google Play Console](https://play.google.com/console/) and select the MeFriend app.
 2. Go to **Monetize with Play → Products → One-time products** and choose **Create one-time product**.
-3. Create each product ID from the table above. Set its name, description, and INR price.
-4. Activate each product and make it available in the countries where the app is offered.
-5. Upload a signed build to an internal-testing track and add your Google account as a license tester before testing checkout.
-6. Give the Google Play service account access to the app and enable Android Publisher API access; set its JSON credentials in the backend environment as `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`.
+3. For each row in the product table, create a one-time product with:
+   - Product ID: the exact ID from the table
+   - Name: for example, `49 Coins`
+   - Description: `Adds 49 coins to the MeFriend wallet`
+   - Default base plan price: the exact INR amount in the table
+   - Status: `Active`
+4. In the India price table, set `₹49`, `₹99`, `₹199`, and `₹499` exactly. Do not set a lower or higher price.
+5. Activate each product and make it available in the countries where MeFriend is offered.
+6. Upload a signed build to an internal-testing track and add your Google account as a license tester.
+7. Give the Google Play service account access to the app and enable Android Publisher API access. Set `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` in Railway as the service-account JSON.
+8. Test with an account that has Google Pay enabled. Google Pay is one of the checkout payment methods and does not need to be configured as a separate product.
 
 See Google's [one-time product setup](https://support.google.com/googleplay/android-developer/answer/16430488?hl=en) and [billing policy](https://support.google.com/googleplay/android-developer/answer/9858738?hl=en).
 
