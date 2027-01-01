@@ -45,7 +45,7 @@ public class UserService {
                 .email(request.getEmail())
                 .bio(request.getBio())
                 .googleId(request.getGoogleId())
-                .status(User.UserStatus.ACTIVE)
+                .status(User.UserStatus.active)
                 .isVerified(false)
                 .build();
 
@@ -138,7 +138,7 @@ public class UserService {
         return switch (gender.toUpperCase()) {
             case "MALE", "M" -> User.UserGender.M;
             case "FEMALE", "F" -> User.UserGender.F;
-            case "OTHER" -> User.UserGender.OTHER;
+            case "OTHER" -> User.UserGender.Other;
             default -> throw new IllegalArgumentException("Unsupported gender");
         };
     }

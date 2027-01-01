@@ -7,6 +7,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -46,6 +48,7 @@ public class User {
 
     @Column(nullable = false, length = 10)
     @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
     private UserGender gender;
 
     @Column(columnDefinition = "TEXT")
@@ -56,7 +59,8 @@ public class User {
 
     @Column(nullable = false, length = 20)
     @Enumerated(EnumType.STRING)
-    private UserStatus status = UserStatus.ACTIVE;
+    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+    private UserStatus status = UserStatus.active;
 
     @Column(nullable = false)
     private Boolean isVerified = false;
@@ -76,10 +80,10 @@ public class User {
     private LocalDateTime deletedAt;
 
     public enum UserGender {
-        M, F, OTHER
+        M, F, Other
     }
 
     public enum UserStatus {
-        ACTIVE, SUSPENDED, DELETED
+        active, suspended, deleted
     }
 }
