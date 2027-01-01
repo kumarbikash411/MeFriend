@@ -98,6 +98,9 @@ export default function App() {
   const [storeProductsError, setStoreProductsError] = useState(null);
   const [lowCoinSheet, setLowCoinSheet] = useState(null);
   const [activeCall, setActiveCall] = useState(null);
+  const [selectedChat, setSelectedChat] = useState(null);
+  const [chatDraft, setChatDraft] = useState('');
+  const [chatMessages, setChatMessages] = useState({});
   const handleStorePurchase = async (purchase) => {
     if (!user?.userId || !purchase.purchaseToken) {
       Alert.alert('Purchase verification failed', 'The store did not return a verifiable purchase. No coins were added.');
@@ -307,7 +310,7 @@ export default function App() {
       const availableUsers = (Array.isArray(data) ? data : []).map(u => ({ ...u, userId: u.userId || u.id }));
       const filtered = availableUsers.filter(u => u.userId !== userId).slice(0, 15);
       setUsers(filtered);
-      setOnlineUsers(filtered.filter(u => u.onlineStatus === 'ONLINE').slice(0, 8));
+      setOnlineUsers(filtered.slice(0, 8));
     } catch (error) {
       console.error('Users fetch failed:', error);
     }
@@ -342,6 +345,34 @@ export default function App() {
     setActiveCall(null);
     fetchWallet(user.userId).catch(() => {});
     if (errorMessage) Alert.alert('Call ended', errorMessage);
+  };
+
+  const sendChatMessage = () => {
+    const text = chatDraft.trim();
+    if (!text || !selectedChat) return;
+    const chatId = selectedChat.userId;
+    setChatMessages((current) => ({
+      ...current,
+      [chatId]: [
+        ...(current[chatId] || []),
+        { id: `${Date.now()}-user`, sender: 'user', text },
+      ],
+    }));
+    setChatDraft('');
+    setTimeout(() => {
+      const name = selectedChat.name?.split(' ')[0] || 'friend';
+      setChatMessages((current) => ({
+        ...current,
+        [chatId]: [
+          ...(current[chatId] || []),
+          {
+            id: `${Date.now()}-agent`,
+            sender: 'agent',
+            text: `Hi, I'm ${name}! ${text.length > 45 ? 'That sounds interesting.' : 'I am happy you messaged me.'}`,
+          },
+        ],
+      }));
+    }, 700);
   };
 
   const incomingCallPrompt = user?.token ? (
@@ -943,10 +974,23 @@ export default function App() {
 
           <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
             <View style={styles.sectionContainer}>
-              {users.slice(0, 10).map((friend) => (
-                <TouchableOpacity key={friend.userId} style={styles.chatCard}>
+              {users
+                .filter((friend) => String(friend.phoneNumber || '').startsWith('910'))
+                .map((friend) => (
+                <TouchableOpacity
+                  key={friend.userId}
+                  style={styles.chatCard}
+                  onPress={() => {
+                    setSelectedChat(friend);
+                    setScreen('chat');
+                  }}
+                >
                   <View style={styles.chatCardLeft}>
-                    <Text style={styles.chatAvatar}>{friend.gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                    {friend.profilePhotoUrl ? (
+                      <Image source={{ uri: friend.profilePhotoUrl }} style={styles.chatAvatar} />
+                    ) : (
+                      <Text style={styles.chatAvatar}>👩</Text>
+                    )}
                     <View style={styles.chatInfo}>
                       <Text style={styles.chatName}>{friend.name}</Text>
                       <Text style={styles.chatPreview} numberOfLines={1}>
@@ -986,6 +1030,88 @@ export default function App() {
             <TouchableOpacity style={styles.navItem} onPress={() => setScreen('shop')}>
               <Text style={styles.navIcon}>🏪</Text>
               <Text style={styles.navLabel}>Shop</Text>
+            </TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      </>
+    );
+  }
+
+  // COMPANION CHAT SCREEN
+  if (screen === 'chat' && user && selectedChat) {
+    const messages = chatMessages[selectedChat.userId] || [
+      { id: 'welcome', sender: 'agent', text: `Hi, I'm ${selectedChat.name}. I'm a fictional 21+ AI companion. What would you like to talk about?` },
+    ];
+    return (
+      <>
+        {incomingCallPrompt}
+        <SafeAreaView style={styles.container}>
+          <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+          <View style={styles.screenHeader}>
+            <TouchableOpacity onPress={() => setScreen('messages')}>
+              <Text style={styles.backArrow}>← Back</Text>
+            </TouchableOpacity>
+            <View style={styles.chatHeaderPerson}>
+              {selectedChat.profilePhotoUrl ? (
+                <Image source={{ uri: selectedChat.profilePhotoUrl }} style={styles.chatHeaderAvatar} />
+              ) : (
+                <Text style={styles.chatHeaderAvatarText}>👩</Text>
+              )}
+              <View>
+                <Text style={styles.screenTitle}>{selectedChat.name}</Text>
+                <Text style={styles.chatHeaderStatus}>AI Companion • 21+</Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              style={styles.chatCallButton}
+              onPress={() => initiateCall(selectedChat.userId, 'AUDIO')}
+              disabled={loading}
+            >
+              <Text style={styles.chatCallIcon}>📞</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.chatCallButton}
+              onPress={() => initiateCall(selectedChat.userId, 'VIDEO')}
+              disabled={loading}
+            >
+              <Text style={styles.chatCallIcon}>📹</Text>
+            </TouchableOpacity>
+          </View>
+          <ScrollView
+            style={styles.chatMessageList}
+            contentContainerStyle={styles.chatMessageContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {messages.map((message) => (
+              <View
+                key={message.id}
+                style={[
+                  styles.chatBubble,
+                  message.sender === 'user' ? styles.chatBubbleUser : styles.chatBubbleAgent,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.chatBubbleText,
+                    message.sender === 'user' && styles.chatBubbleTextUser,
+                  ]}
+                >
+                  {message.text}
+                </Text>
+              </View>
+            ))}
+          </ScrollView>
+          <View style={styles.chatComposer}>
+            <TextInput
+              style={styles.chatInput}
+              value={chatDraft}
+              onChangeText={setChatDraft}
+              placeholder="Message..."
+              placeholderTextColor={Colors.gray}
+              onSubmitEditing={sendChatMessage}
+            />
+            <TouchableOpacity style={styles.chatSendButton} onPress={sendChatMessage}>
+              <Text style={styles.chatSendText}>Send</Text>
             </TouchableOpacity>
           </View>
         </SafeAreaView>
@@ -1215,6 +1341,96 @@ export default function App() {
 
 
 const styles = StyleSheet.create({
+  chatHeaderPerson: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  chatHeaderAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    marginRight: 10,
+  },
+  chatHeaderAvatarText: {
+    width: 44,
+    height: 44,
+    textAlign: 'center',
+    textAlignVertical: 'center',
+    fontSize: 28,
+    marginRight: 10,
+  },
+  chatHeaderStatus: {
+    color: Colors.gray,
+    fontSize: 12,
+  },
+  chatCallButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#EEF0FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 6,
+  },
+  chatCallIcon: {
+    fontSize: 18,
+  },
+  chatMessageList: {
+    flex: 1,
+  },
+  chatMessageContent: {
+    padding: 16,
+  },
+  chatBubble: {
+    maxWidth: '78%',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 10,
+  },
+  chatBubbleAgent: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#FFFFFF',
+  },
+  chatBubbleUser: {
+    alignSelf: 'flex-end',
+    backgroundColor: Colors.primary,
+  },
+  chatBubbleText: {
+    color: Colors.primary,
+    fontSize: 15,
+  },
+  chatBubbleTextUser: {
+    color: '#FFFFFF',
+  },
+  chatComposer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: '#FFFFFF',
+  },
+  chatInput: {
+    flex: 1,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#F2F3F7',
+    paddingHorizontal: 16,
+  },
+  chatSendButton: {
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    marginLeft: 8,
+  },
+  chatSendText: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
   // ==================== CONTAINERS ====================
   container: {
     flex: 1,

@@ -401,6 +401,35 @@ SELECT id, 500, 500, 0
 FROM users WHERE phone_number IN ('9000000001','9000000002','9000000003','9000000004','9000000005','9000000006')
 ON CONFLICT (user_id) DO NOTHING;
 
+-- Seven fictional 21+ AI companions
+INSERT INTO users (id, phone_number, name, age, gender, bio, profile_photo_url, status, is_verified)
+VALUES
+('20000000-0000-4000-8000-000000000001', '9100000001', 'Maya', 21, 'F', 'AI companion • Fashion, music and friendly chats', 'https://randomuser.me/api/portraits/women/12.jpg', 'active', TRUE),
+('20000000-0000-4000-8000-000000000002', '9100000002', 'Sia', 22, 'F', 'AI companion • Travel stories and good vibes', 'https://randomuser.me/api/portraits/women/25.jpg', 'active', TRUE),
+('20000000-0000-4000-8000-000000000003', '9100000003', 'Nisha', 23, 'F', 'AI companion • Movies, art and late-night talks', 'https://randomuser.me/api/portraits/women/29.jpg', 'active', TRUE),
+('20000000-0000-4000-8000-000000000004', '9100000004', 'Riya', 24, 'F', 'AI companion • Fitness and motivation', 'https://randomuser.me/api/portraits/women/47.jpg', 'active', TRUE),
+('20000000-0000-4000-8000-000000000005', '9100000005', 'Kiara', 21, 'F', 'AI companion • Gaming and pop culture', 'https://randomuser.me/api/portraits/women/65.jpg', 'active', TRUE),
+('20000000-0000-4000-8000-000000000006', '9100000006', 'Tara', 25, 'F', 'AI companion • Books, coffee and calm conversations', 'https://randomuser.me/api/portraits/women/79.jpg', 'active', TRUE),
+('20000000-0000-4000-8000-000000000007', '9100000007', 'Isha', 23, 'F', 'AI companion • Music, dance and positive energy', 'https://randomuser.me/api/portraits/women/85.jpg', 'active', TRUE)
+ON CONFLICT (phone_number) DO UPDATE SET
+    name = EXCLUDED.name,
+    age = EXCLUDED.age,
+    gender = EXCLUDED.gender,
+    bio = EXCLUDED.bio,
+    profile_photo_url = EXCLUDED.profile_photo_url,
+    status = EXCLUDED.status,
+    is_verified = EXCLUDED.is_verified;
+
+INSERT INTO user_profiles (user_id, languages, interests, is_online)
+SELECT id, ARRAY['English', 'Hindi'], ARRAY['Chat', 'Music', 'Movies'], TRUE
+FROM users WHERE phone_number IN ('9100000001','9100000002','9100000003','9100000004','9100000005','9100000006','9100000007')
+ON CONFLICT (user_id) DO UPDATE SET is_online = TRUE;
+
+INSERT INTO wallets (user_id, coin_balance, total_coins_earned, total_coins_spent)
+SELECT id, 500, 500, 0
+FROM users WHERE phone_number IN ('9100000001','9100000002','9100000003','9100000004','9100000005','9100000006','9100000007')
+ON CONFLICT (user_id) DO NOTHING;
+
 -- ============================================================================
 -- TRIGGERS (for updated_at fields)
 -- ============================================================================
