@@ -17,6 +17,7 @@ public class CallResponse {
     private UUID id;
     private UUID callerId;
     private UUID calleeId;
+    private String callerName;
     private String callType;
     private String status;
     private Boolean isFreCall;

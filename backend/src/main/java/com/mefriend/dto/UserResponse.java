@@ -1,5 +1,6 @@
 package com.mefriend.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -26,4 +27,8 @@ public class UserResponse {
     private Boolean isVerifiedBadge;
     private LocalDateTime lastOnlineAt;
     private LocalDateTime createdAt;
+
+    /** Session token; only set in register and login responses. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String token;
 }

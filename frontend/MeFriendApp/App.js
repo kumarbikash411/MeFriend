@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, TextInput, ScrollView, Alert, Image, FlatList, SafeAreaView, Dimensions, StatusBar, Platform, Modal } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { useIAP } from 'expo-iap';
+import { callApi } from './src/calls/api';
+import CallScreen from './src/calls/CallScreen';
+import IncomingCall from './src/calls/IncomingCall';
 
 // Localhost is useful for development, but on a release build it points to the
 // user's phone. Keep a missing production URL empty so the release guard below
@@ -94,6 +97,7 @@ export default function App() {
   const [coins, setCoins] = useState(0);
   const [storeProductsError, setStoreProductsError] = useState(null);
   const [lowCoinSheet, setLowCoinSheet] = useState(null);
+  const [activeCall, setActiveCall] = useState(null);
   const handleStorePurchase = async (purchase) => {
     if (!user?.userId || !purchase.purchaseToken) {
       Alert.alert('Purchase verification failed', 'The store did not return a verifiable purchase. No coins were added.');
@@ -253,7 +257,13 @@ export default function App() {
 
     setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/users/phone/${encodeURIComponent(phoneNumber)}`);
+      const response = IS_LOCAL_MOCK_API
+        ? await fetch(`${API_URL}/users/phone/${encodeURIComponent(phoneNumber)}`)
+        : await fetch(`${API_URL}/users/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phoneNumber }),
+        });
       const data = await readApiResponse(response, 'No account found for that phone number.');
       const signedInUser = data.user || data;
       const userId = signedInUser.id || signedInUser.userId;
@@ -294,7 +304,7 @@ export default function App() {
       const response = await fetch(`${API_URL}/users`);
       if (!response.ok) throw new Error(`Users fetch failed (${response.status})`);
       const data = await response.json();
-      const availableUsers = Array.isArray(data) ? data : [];
+      const availableUsers = (Array.isArray(data) ? data : []).map(u => ({ ...u, userId: u.userId || u.id }));
       const filtered = availableUsers.filter(u => u.userId !== userId).slice(0, 15);
       setUsers(filtered);
       setOnlineUsers(filtered.filter(u => u.onlineStatus === 'ONLINE').slice(0, 8));
@@ -316,46 +326,31 @@ export default function App() {
 
     setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/calls/initiate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          callerId: user.userId,
-          receiverId: calleeId,
-          callType
-        })
-      });
-
-      const call = await response.json();
-      if (!response.ok) throw new Error(call.message || call.error || 'Call failed');
-      if (!call.id) throw new Error('Call response is missing an ID');
-
-      Alert.alert('📞 Simulated Call Started', `${callType === 'AUDIO' ? '🎙️ Audio' : '📹 Video'} call simulation started (30 sec). No live media is transmitted.`);
-      
-      setTimeout(async () => {
-        try {
-          const endResponse = await fetch(`${API_URL}/calls/${call.id}/end`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ durationSeconds: 30 })
-          });
-          if (!endResponse.ok) {
-            const result = await endResponse.json();
-            throw new Error(result.error || 'Failed to end simulated call');
-          }
-          await fetchWallet(user.userId);
-          Alert.alert('✅ Simulated Call Ended', 'Coins deducted from your wallet');
-        } catch (error) {
-          console.error('Call end error:', error);
-          Alert.alert('Call error', error.message);
-        }
-        setLoading(false);
-      }, 30000);
+      const call = await api('/initiate', { method: 'POST', body: { calleeId, callType } });
+      const peerName = users.find(u => u.userId === calleeId)?.name || 'Your friend';
+      setActiveCall({ ...call, role: 'caller', peerName });
     } catch (error) {
-      Alert.alert('Error', error.message);
+      Alert.alert('Call failed', error.message);
+    } finally {
       setLoading(false);
     }
   };
+
+  const api = (path, options) => callApi(API_URL, user?.token, path, options);
+
+  const closeCall = (errorMessage) => {
+    setActiveCall(null);
+    fetchWallet(user.userId).catch(() => {});
+    if (errorMessage) Alert.alert('Call ended', errorMessage);
+  };
+
+  const incomingCallPrompt = user?.token ? (
+    <IncomingCall
+      api={api}
+      onAccept={(call) => setActiveCall({ ...call, role: 'callee', peerName: call.callerName })}
+      onError={(message) => Alert.alert('Call', message)}
+    />
+  ) : null;
 
   const buyCoinPack = async (pack) => {
     setLoading(true);
@@ -458,6 +453,10 @@ export default function App() {
   );
 
   // ==================== RENDER SCREENS ====================
+
+  if (activeCall && user) {
+    return <CallScreen call={activeCall} peerName={activeCall.peerName} api={api} onClose={closeCall} />;
+  }
 
   // SPLASH SCREEN - BEAUTIFUL LOGO
   if (screen === 'splash') {
@@ -591,6 +590,7 @@ export default function App() {
   if (screen === 'dashboard' && user && wallet) {
     return (
       <>
+        {incomingCallPrompt}
         {renderLowCoinSheet()}
         <SafeAreaView style={styles.container}>
         <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
@@ -727,6 +727,7 @@ export default function App() {
   if (screen === 'friends' && user) {
     return (
       <>
+        {incomingCallPrompt}
         {renderLowCoinSheet()}
         <SafeAreaView style={styles.container}>
         <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
@@ -831,255 +832,264 @@ export default function App() {
   // ROOMS SCREEN
   if (screen === 'rooms' && user) {
     return (
-      <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
-        <View style={styles.screenHeader}>
-          <TouchableOpacity onPress={() => setScreen('dashboard')}>
-            <Text style={styles.backArrow}>← Back</Text>
-          </TouchableOpacity>
-          <Text style={styles.screenTitle}>Room Friend</Text>
-          <TouchableOpacity style={styles.startRoomBtn}>
-            <Text style={styles.startRoomBtnText}>+ Start</Text>
-          </TouchableOpacity>
-        </View>
-
-        <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-          <View style={styles.categoryContainer}>
-            <TouchableOpacity style={styles.categoryBadge}>
-              <Text>🎯 For You</Text>
+      <>
+        {incomingCallPrompt}
+        <SafeAreaView style={styles.container}>
+          <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+          <View style={styles.screenHeader}>
+            <TouchableOpacity onPress={() => setScreen('dashboard')}>
+              <Text style={styles.backArrow}>← Back</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.categoryBadge}>
-              <Text>🏏 Sports</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.categoryBadge}>
-              <Text>🏏 Cricket</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.categoryBadge}>
-              <Text>💻 Tech</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.categoryBadge}>
-              <Text>🎵 Music</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.categoryBadge}>
-              <Text>✈️ Travel</Text>
+            <Text style={styles.screenTitle}>Room Friend</Text>
+            <TouchableOpacity style={styles.startRoomBtn}>
+              <Text style={styles.startRoomBtnText}>+ Start</Text>
             </TouchableOpacity>
           </View>
 
-          <View style={styles.sectionContainer}>
-            <Text style={styles.sectionTitle}>Live Rooms</Text>
-            {rooms.map((room) => (
-              <View key={room.id} style={styles.roomCard}>
-                <View style={styles.roomHeader}>
-                  <Text style={styles.roomEmoji}>{room.emoji}</Text>
-                  <View style={styles.roomInfo}>
-                    <Text style={styles.roomName}>{room.name}</Text>
-                    <Text style={styles.roomMembers}>👥 {room.members} members</Text>
+          <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+            <View style={styles.categoryContainer}>
+              <TouchableOpacity style={styles.categoryBadge}>
+                <Text>🎯 For You</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.categoryBadge}>
+                <Text>🏏 Sports</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.categoryBadge}>
+                <Text>🏏 Cricket</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.categoryBadge}>
+                <Text>💻 Tech</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.categoryBadge}>
+                <Text>🎵 Music</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.categoryBadge}>
+                <Text>✈️ Travel</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.sectionContainer}>
+              <Text style={styles.sectionTitle}>Live Rooms</Text>
+              {rooms.map((room) => (
+                <View key={room.id} style={styles.roomCard}>
+                  <View style={styles.roomHeader}>
+                    <Text style={styles.roomEmoji}>{room.emoji}</Text>
+                    <View style={styles.roomInfo}>
+                      <Text style={styles.roomName}>{room.name}</Text>
+                      <Text style={styles.roomMembers}>👥 {room.members} members</Text>
+                    </View>
+                    <TouchableOpacity style={styles.joinBtn}>
+                      <Text style={styles.joinBtnText}>Join</Text>
+                    </TouchableOpacity>
                   </View>
-                  <TouchableOpacity style={styles.joinBtn}>
-                    <Text style={styles.joinBtnText}>Join</Text>
-                  </TouchableOpacity>
                 </View>
-              </View>
-            ))}
-          </View>
-        </ScrollView>
+              ))}
+            </View>
+          </ScrollView>
 
-        {/* Bottom Nav */}
-        <View style={styles.bottomNav}>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('dashboard')}>
-            <Text style={styles.navIcon}>🏠</Text>
-            <Text style={styles.navLabel}>Home</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('friends')}>
-            <Text style={styles.navIcon}>👥</Text>
-            <Text style={styles.navLabel}>Friends</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.navItem, styles.navItemActive]} onPress={() => setScreen('rooms')}>
-            <Text style={styles.navIcon}>🎤</Text>
-            <Text style={[styles.navLabel, styles.navLabelActive]}>Rooms</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('messages')}>
-            <Text style={styles.navIcon}>💬</Text>
-            <Text style={styles.navLabel}>Messages</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('shop')}>
-            <Text style={styles.navIcon}>🏪</Text>
-            <Text style={styles.navLabel}>Shop</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
+          {/* Bottom Nav */}
+          <View style={styles.bottomNav}>
+            <TouchableOpacity style={styles.navItem} onPress={() => setScreen('dashboard')}>
+              <Text style={styles.navIcon}>🏠</Text>
+              <Text style={styles.navLabel}>Home</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navItem} onPress={() => setScreen('friends')}>
+              <Text style={styles.navIcon}>👥</Text>
+              <Text style={styles.navLabel}>Friends</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.navItem, styles.navItemActive]} onPress={() => setScreen('rooms')}>
+              <Text style={styles.navIcon}>🎤</Text>
+              <Text style={[styles.navLabel, styles.navLabelActive]}>Rooms</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navItem} onPress={() => setScreen('messages')}>
+              <Text style={styles.navIcon}>💬</Text>
+              <Text style={styles.navLabel}>Messages</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navItem} onPress={() => setScreen('shop')}>
+              <Text style={styles.navIcon}>🏪</Text>
+              <Text style={styles.navLabel}>Shop</Text>
+            </TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      </>
     );
   }
 
   // MESSAGES SCREEN
   if (screen === 'messages' && user) {
     return (
-      <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
-        <View style={styles.screenHeader}>
-          <TouchableOpacity onPress={() => setScreen('dashboard')}>
-            <Text style={styles.backArrow}>← Back</Text>
-          </TouchableOpacity>
-          <Text style={styles.screenTitle}>Messages</Text>
-          <View style={{ width: 30 }} />
-        </View>
-
-        <View style={styles.searchBar}>
-          <Text style={styles.searchIcon}>🔍</Text>
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search chats..."
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholderTextColor={Colors.gray}
-          />
-        </View>
-
-        <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-          <View style={styles.sectionContainer}>
-            {users.slice(0, 10).map((friend) => (
-              <TouchableOpacity key={friend.userId} style={styles.chatCard}>
-                <View style={styles.chatCardLeft}>
-                  <Text style={styles.chatAvatar}>{friend.gender === 'FEMALE' ? '👩' : '👨'}</Text>
-                  <View style={styles.chatInfo}>
-                    <Text style={styles.chatName}>{friend.name}</Text>
-                    <Text style={styles.chatPreview} numberOfLines={1}>
-                      {friend.bio || 'Hey! 👋'}
-                    </Text>
-                  </View>
-                </View>
-                <View style={styles.chatCardRight}>
-                  <Text style={styles.chatTime}>2:30 PM</Text>
-                  <View style={styles.unreadBadge}>
-                    <Text style={styles.unreadText}>1</Text>
-                  </View>
-                </View>
-              </TouchableOpacity>
-            ))}
+      <>
+        {incomingCallPrompt}
+        <SafeAreaView style={styles.container}>
+          <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+          <View style={styles.screenHeader}>
+            <TouchableOpacity onPress={() => setScreen('dashboard')}>
+              <Text style={styles.backArrow}>← Back</Text>
+            </TouchableOpacity>
+            <Text style={styles.screenTitle}>Messages</Text>
+            <View style={{ width: 30 }} />
           </View>
-        </ScrollView>
 
-        {/* Bottom Nav */}
-        <View style={styles.bottomNav}>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('dashboard')}>
-            <Text style={styles.navIcon}>🏠</Text>
-            <Text style={styles.navLabel}>Home</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('friends')}>
-            <Text style={styles.navIcon}>👥</Text>
-            <Text style={styles.navLabel}>Friends</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('rooms')}>
-            <Text style={styles.navIcon}>🎤</Text>
-            <Text style={styles.navLabel}>Rooms</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.navItem, styles.navItemActive]} onPress={() => setScreen('messages')}>
-            <Text style={styles.navIcon}>💬</Text>
-            <Text style={[styles.navLabel, styles.navLabelActive]}>Messages</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('shop')}>
-            <Text style={styles.navIcon}>🏪</Text>
-            <Text style={styles.navLabel}>Shop</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
+          <View style={styles.searchBar}>
+            <Text style={styles.searchIcon}>🔍</Text>
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search chats..."
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholderTextColor={Colors.gray}
+            />
+          </View>
+
+          <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+            <View style={styles.sectionContainer}>
+              {users.slice(0, 10).map((friend) => (
+                <TouchableOpacity key={friend.userId} style={styles.chatCard}>
+                  <View style={styles.chatCardLeft}>
+                    <Text style={styles.chatAvatar}>{friend.gender === 'FEMALE' ? '👩' : '👨'}</Text>
+                    <View style={styles.chatInfo}>
+                      <Text style={styles.chatName}>{friend.name}</Text>
+                      <Text style={styles.chatPreview} numberOfLines={1}>
+                        {friend.bio || 'Hey! 👋'}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.chatCardRight}>
+                    <Text style={styles.chatTime}>2:30 PM</Text>
+                    <View style={styles.unreadBadge}>
+                      <Text style={styles.unreadText}>1</Text>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </ScrollView>
+
+          {/* Bottom Nav */}
+          <View style={styles.bottomNav}>
+            <TouchableOpacity style={styles.navItem} onPress={() => setScreen('dashboard')}>
+              <Text style={styles.navIcon}>🏠</Text>
+              <Text style={styles.navLabel}>Home</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navItem} onPress={() => setScreen('friends')}>
+              <Text style={styles.navIcon}>👥</Text>
+              <Text style={styles.navLabel}>Friends</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navItem} onPress={() => setScreen('rooms')}>
+              <Text style={styles.navIcon}>🎤</Text>
+              <Text style={styles.navLabel}>Rooms</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.navItem, styles.navItemActive]} onPress={() => setScreen('messages')}>
+              <Text style={styles.navIcon}>💬</Text>
+              <Text style={[styles.navLabel, styles.navLabelActive]}>Messages</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navItem} onPress={() => setScreen('shop')}>
+              <Text style={styles.navIcon}>🏪</Text>
+              <Text style={styles.navLabel}>Shop</Text>
+            </TouchableOpacity>
+          </View>
+        </SafeAreaView>
+      </>
     );
   }
 
   // PROFILE SCREEN
   if (screen === 'profile' && user && wallet) {
     return (
-      <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
-        <View style={styles.screenHeader}>
-          <TouchableOpacity onPress={() => setScreen('dashboard')}>
-            <Text style={styles.backArrow}>← Back</Text>
-          </TouchableOpacity>
-          <Text style={styles.screenTitle}>My Profile</Text>
-          <TouchableOpacity style={styles.editBtn}>
-            <Text style={styles.editBtnText}>Edit</Text>
-          </TouchableOpacity>
-        </View>
-
-        <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-          {/* Profile Header */}
-          <View style={styles.profileContainer}>
-            <View style={styles.profilePhotoContainer}>
-              <View style={styles.profilePhoto}>
-                <Text style={styles.profilePhotoText}>{gender === 'FEMALE' ? '👩' : '👨'}</Text>
-              </View>
-              <View style={styles.verifiedBadge}>
-                <Text style={styles.verifiedBadgeText}>✓</Text>
-              </View>
-            </View>
-            <Text style={styles.profileName}>{user.name}</Text>
-            <Text style={styles.profileAge}>{user.age} years • {gender.charAt(0) + gender.slice(1).toLowerCase()}</Text>
-            <Text style={styles.profileBio}>{user.bio || 'Hey! 👋'}</Text>
+      <>
+        {incomingCallPrompt}
+        <SafeAreaView style={styles.container}>
+          <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+          <View style={styles.screenHeader}>
+            <TouchableOpacity onPress={() => setScreen('dashboard')}>
+              <Text style={styles.backArrow}>← Back</Text>
+            </TouchableOpacity>
+            <Text style={styles.screenTitle}>My Profile</Text>
+            <TouchableOpacity style={styles.editBtn}>
+              <Text style={styles.editBtnText}>Edit</Text>
+            </TouchableOpacity>
           </View>
 
-          {/* Stats */}
-          <View style={styles.statsContainer}>
-            <View style={styles.statBox}>
-              <Text style={styles.statValue}>₹{wallet.coinBalance}</Text>
-              <Text style={styles.statLabel}>Coins</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statValue}>1.2K</Text>
-              <Text style={styles.statLabel}>Followers</Text>
-            </View>
-            <View style={styles.statBox}>
-              <Text style={styles.statValue}>312</Text>
-              <Text style={styles.statLabel}>Following</Text>
-            </View>
-          </View>
-
-          {/* Interests */}
-          <View style={styles.sectionContainer}>
-            <Text style={styles.sectionTitle}>Interests</Text>
-            <View style={styles.tagsContainer}>
-              {['Music', 'Sports', 'Travel', 'Movies', 'Gaming', 'Reading'].map((interest, idx) => (
-                <View key={idx} style={styles.tag}>
-                  <Text style={styles.tagText}>{interest}</Text>
+          <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+            {/* Profile Header */}
+            <View style={styles.profileContainer}>
+              <View style={styles.profilePhotoContainer}>
+                <View style={styles.profilePhoto}>
+                  <Text style={styles.profilePhotoText}>{gender === 'FEMALE' ? '👩' : '👨'}</Text>
                 </View>
-              ))}
-            </View>
-          </View>
-
-          {/* Languages */}
-          <View style={styles.sectionContainer}>
-            <Text style={styles.sectionTitle}>Languages</Text>
-            <View style={styles.tagsContainer}>
-              {['English', 'Hindi', 'Spanish'].map((lang, idx) => (
-                <View key={idx} style={styles.tag}>
-                  <Text style={styles.tagText}>{lang}</Text>
+                <View style={styles.verifiedBadge}>
+                  <Text style={styles.verifiedBadgeText}>✓</Text>
                 </View>
-              ))}
+              </View>
+              <Text style={styles.profileName}>{user.name}</Text>
+              <Text style={styles.profileAge}>{user.age} years • {gender.charAt(0) + gender.slice(1).toLowerCase()}</Text>
+              <Text style={styles.profileBio}>{user.bio || 'Hey! 👋'}</Text>
             </View>
-          </View>
 
-          {/* Action Buttons */}
-          <View style={styles.actionButtonsContainer}>
-            <TouchableOpacity style={styles.actionButtonSecondary}>
-              <Text style={styles.actionButtonSecondaryText}>📸 Change Photo</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.actionButtonSecondary}>
-              <Text style={styles.actionButtonSecondaryText}>🔐 Privacy Settings</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.actionButtonDanger}
-              onPress={() => {
-                setPhone(user.phoneNumber || '');
-                setUser(null);
-                setWallet(null);
-                setAuthMode('signin');
-                setScreen('login');
-              }}
-            >
-              <Text style={styles.actionButtonDangerText}>🚪 Logout</Text>
-            </TouchableOpacity>
-          </View>
-        </ScrollView>
-      </SafeAreaView>
+            {/* Stats */}
+            <View style={styles.statsContainer}>
+              <View style={styles.statBox}>
+                <Text style={styles.statValue}>₹{wallet.coinBalance}</Text>
+                <Text style={styles.statLabel}>Coins</Text>
+              </View>
+              <View style={styles.statBox}>
+                <Text style={styles.statValue}>1.2K</Text>
+                <Text style={styles.statLabel}>Followers</Text>
+              </View>
+              <View style={styles.statBox}>
+                <Text style={styles.statValue}>312</Text>
+                <Text style={styles.statLabel}>Following</Text>
+              </View>
+            </View>
+
+            {/* Interests */}
+            <View style={styles.sectionContainer}>
+              <Text style={styles.sectionTitle}>Interests</Text>
+              <View style={styles.tagsContainer}>
+                {['Music', 'Sports', 'Travel', 'Movies', 'Gaming', 'Reading'].map((interest, idx) => (
+                  <View key={idx} style={styles.tag}>
+                    <Text style={styles.tagText}>{interest}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            {/* Languages */}
+            <View style={styles.sectionContainer}>
+              <Text style={styles.sectionTitle}>Languages</Text>
+              <View style={styles.tagsContainer}>
+                {['English', 'Hindi', 'Spanish'].map((lang, idx) => (
+                  <View key={idx} style={styles.tag}>
+                    <Text style={styles.tagText}>{lang}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            {/* Action Buttons */}
+            <View style={styles.actionButtonsContainer}>
+              <TouchableOpacity style={styles.actionButtonSecondary}>
+                <Text style={styles.actionButtonSecondaryText}>📸 Change Photo</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.actionButtonSecondary}>
+                <Text style={styles.actionButtonSecondaryText}>🔐 Privacy Settings</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.actionButtonDanger}
+                onPress={() => {
+                  setPhone(user.phoneNumber || '');
+                  setUser(null);
+                  setWallet(null);
+                  setAuthMode('signin');
+                  setScreen('login');
+                }}
+              >
+                <Text style={styles.actionButtonDangerText}>🚪 Logout</Text>
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      </>
     );
   }
 
@@ -1089,107 +1099,110 @@ export default function App() {
       (pack) => !storeProducts.some((product) => product.id === pack.productId),
     );
     return (
-      <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
-        <View style={styles.screenHeader}>
-          <TouchableOpacity onPress={() => setScreen('dashboard')}>
-            <Text style={styles.backArrow}>← Back</Text>
-          </TouchableOpacity>
-          <Text style={styles.screenTitle}>Shop</Text>
-          <View style={{ width: 30 }} />
-        </View>
+      <>
+        {incomingCallPrompt}
+        <SafeAreaView style={styles.container}>
+          <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+          <View style={styles.screenHeader}>
+            <TouchableOpacity onPress={() => setScreen('dashboard')}>
+              <Text style={styles.backArrow}>← Back</Text>
+            </TouchableOpacity>
+            <Text style={styles.screenTitle}>Shop</Text>
+            <View style={{ width: 30 }} />
+          </View>
 
-        {/* Wallet Display */}
-        <View style={styles.walletDisplay}>
-          <Text style={styles.walletLabel}>💰 Your Balance</Text>
-          <Text style={styles.walletAmount}>{wallet.coinBalance}</Text>
-          <Text style={styles.walletSubtext}>coins available</Text>
-        </View>
+          {/* Wallet Display */}
+          <View style={styles.walletDisplay}>
+            <Text style={styles.walletLabel}>💰 Your Balance</Text>
+            <Text style={styles.walletAmount}>{wallet.coinBalance}</Text>
+            <Text style={styles.walletSubtext}>coins available</Text>
+          </View>
 
-        <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
-          {/* Coin Packs Grid */}
-          <View style={styles.coinsGrid}>
-            {coinPacks.map((pack) => {
-              const storeProduct = storeProducts.find((item) => item.id === pack.productId);
-              return (
-              <View
-                key={pack.id}
-                style={[
-                  styles.coinPackCard,
-                  pack.popular && styles.coinPackCardPopular
-                ]}
-              >
-                {pack.popular && (
-                  <View style={styles.popularBadge}>
-                    <Text style={styles.popularBadgeText}>Most Popular</Text>
-                  </View>
-                )}
-                <Text style={styles.packEmoji}>{pack.emoji}</Text>
-                <Text style={styles.packCoins}>{pack.coins}</Text>
-                <Text style={styles.packLabel}>Coins</Text>
-                <View style={styles.packPriceContainer}>
-                  <Text style={styles.packPrice}>{storeProduct?.displayPrice || pack.referencePrice}</Text>
-                </View>
-                <TouchableOpacity
-                  style={pack.popular ? styles.buyBtnPopular : styles.buyBtn}
-                  onPress={() => buyCoinPack(pack)}
-                  disabled={loading}
+          <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+            {/* Coin Packs Grid */}
+            <View style={styles.coinsGrid}>
+              {coinPacks.map((pack) => {
+                const storeProduct = storeProducts.find((item) => item.id === pack.productId);
+                return (
+                <View
+                  key={pack.id}
+                  style={[
+                    styles.coinPackCard,
+                    pack.popular && styles.coinPackCardPopular
+                  ]}
                 >
-                  <Text style={pack.popular ? styles.buyBtnTextPopular : styles.buyBtnText}>Buy</Text>
-                </TouchableOpacity>
-              </View>
-              );
-            })}
-          </View>
+                  {pack.popular && (
+                    <View style={styles.popularBadge}>
+                      <Text style={styles.popularBadgeText}>Most Popular</Text>
+                    </View>
+                  )}
+                  <Text style={styles.packEmoji}>{pack.emoji}</Text>
+                  <Text style={styles.packCoins}>{pack.coins}</Text>
+                  <Text style={styles.packLabel}>Coins</Text>
+                  <View style={styles.packPriceContainer}>
+                    <Text style={styles.packPrice}>{storeProduct?.displayPrice || pack.referencePrice}</Text>
+                  </View>
+                  <TouchableOpacity
+                    style={pack.popular ? styles.buyBtnPopular : styles.buyBtn}
+                    onPress={() => buyCoinPack(pack)}
+                    disabled={loading}
+                  >
+                    <Text style={pack.popular ? styles.buyBtnTextPopular : styles.buyBtnText}>Buy</Text>
+                  </TouchableOpacity>
+                </View>
+                );
+              })}
+            </View>
 
-          {(!storeConnected || hasMissingStoreProducts || IS_LOCAL_MOCK_API || storeProductsError) && (
-            <Text style={styles.storeUnavailableNotice}>
-              {IS_LOCAL_MOCK_API
-                ? 'Purchases are disabled because this build uses the demo server. Connect a live purchase-verification backend.'
-                : !storeConnected
-                  ? `${Platform.OS === 'ios' ? 'App Store' : 'Google Play'} billing is not connected. Install the MeFriend development build on a device with store services.`
-                  : storeProductsError || `Some coin products are unavailable. Create and activate the coin products in ${Platform.OS === 'ios' ? 'App Store Connect' : 'Google Play Console'}, then reload this app.`}
+            {(!storeConnected || hasMissingStoreProducts || IS_LOCAL_MOCK_API || storeProductsError) && (
+              <Text style={styles.storeUnavailableNotice}>
+                {IS_LOCAL_MOCK_API
+                  ? 'Purchases are disabled because this build uses the demo server. Connect a live purchase-verification backend.'
+                  : !storeConnected
+                    ? `${Platform.OS === 'ios' ? 'App Store' : 'Google Play'} billing is not connected. Install the MeFriend development build on a device with store services.`
+                    : storeProductsError || `Some coin products are unavailable. Create and activate the coin products in ${Platform.OS === 'ios' ? 'App Store Connect' : 'Google Play Console'}, then reload this app.`}
+              </Text>
+            )}
+
+            <Text style={styles.paymentCaption}>
+              Secure checkout is handled by {Platform.OS === 'ios' ? 'the App Store' : 'Google Play'}. Available payment methods depend on your store account.
             </Text>
-          )}
 
-          <Text style={styles.paymentCaption}>
-            Secure checkout is handled by {Platform.OS === 'ios' ? 'the App Store' : 'Google Play'}. Available payment methods depend on your store account.
-          </Text>
+            {/* Info Section */}
+            <View style={styles.infoContainer}>
+              <Text style={styles.infoTitle}>💡 How to earn coins?</Text>
+              <Text style={styles.infoText}>• Daily login bonus: 5 coins/day</Text>
+              <Text style={styles.infoText}>• Refer friends: 50 coins per friend</Text>
+              <Text style={styles.infoText}>• Complete profile: 10 coins</Text>
+              <Text style={styles.infoText}>• Watch ads: 1 coin per video</Text>
+            </View>
+          </ScrollView>
 
-          {/* Info Section */}
-          <View style={styles.infoContainer}>
-            <Text style={styles.infoTitle}>💡 How to earn coins?</Text>
-            <Text style={styles.infoText}>• Daily login bonus: 5 coins/day</Text>
-            <Text style={styles.infoText}>• Refer friends: 50 coins per friend</Text>
-            <Text style={styles.infoText}>• Complete profile: 10 coins</Text>
-            <Text style={styles.infoText}>• Watch ads: 1 coin per video</Text>
+          {/* Bottom Nav */}
+          <View style={styles.bottomNav}>
+            <TouchableOpacity style={styles.navItem} onPress={() => setScreen('dashboard')}>
+              <Text style={styles.navIcon}>🏠</Text>
+              <Text style={styles.navLabel}>Home</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navItem} onPress={() => setScreen('friends')}>
+              <Text style={styles.navIcon}>👥</Text>
+              <Text style={styles.navLabel}>Friends</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navItem} onPress={() => setScreen('rooms')}>
+              <Text style={styles.navIcon}>🎤</Text>
+              <Text style={styles.navLabel}>Rooms</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.navItem} onPress={() => setScreen('messages')}>
+              <Text style={styles.navIcon}>💬</Text>
+              <Text style={styles.navLabel}>Messages</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.navItem, styles.navItemActive]} onPress={() => setScreen('shop')}>
+              <Text style={styles.navIcon}>🏪</Text>
+              <Text style={[styles.navLabel, styles.navLabelActive]}>Shop</Text>
+            </TouchableOpacity>
           </View>
-        </ScrollView>
-
-        {/* Bottom Nav */}
-        <View style={styles.bottomNav}>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('dashboard')}>
-            <Text style={styles.navIcon}>🏠</Text>
-            <Text style={styles.navLabel}>Home</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('friends')}>
-            <Text style={styles.navIcon}>👥</Text>
-            <Text style={styles.navLabel}>Friends</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('rooms')}>
-            <Text style={styles.navIcon}>🎤</Text>
-            <Text style={styles.navLabel}>Rooms</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen('messages')}>
-            <Text style={styles.navIcon}>💬</Text>
-            <Text style={styles.navLabel}>Messages</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[styles.navItem, styles.navItemActive]} onPress={() => setScreen('shop')}>
-            <Text style={styles.navIcon}>🏪</Text>
-            <Text style={[styles.navLabel, styles.navLabelActive]}>Shop</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
+        </SafeAreaView>
+      </>
     );
   }
 

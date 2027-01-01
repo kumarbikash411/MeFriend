@@ -10,6 +10,7 @@ import com.mefriend.exception.ResourceNotFoundException;
 import com.mefriend.repository.UserProfileRepository;
 import com.mefriend.repository.UserRepository;
 import com.mefriend.repository.WalletRepository;
+import com.mefriend.security.JwtService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final UserProfileRepository userProfileRepository;
     private final WalletRepository walletRepository;
+    private final JwtService jwtService;
 
     @Transactional
     public UserResponse registerUser(UserRegistrationRequest request) {
@@ -70,7 +72,22 @@ public class UserService {
                 .build();
         walletRepository.save(wallet);
 
-        return convertToUserResponse(savedUser);
+        return withToken(savedUser);
+    }
+
+    // Phone number only, like the existing sign-in: this does not prove who owns the number.
+    @Transactional(readOnly = true)
+    public UserResponse login(String phoneNumber) {
+        User user = userRepository.findByPhoneNumber(phoneNumber)
+                .filter(u -> u.getStatus() == User.UserStatus.active)
+                .orElseThrow(() -> new ResourceNotFoundException("No account found for that phone number"));
+        return withToken(user);
+    }
+
+    private UserResponse withToken(User user) {
+        UserResponse response = convertToUserResponse(user);
+        response.setToken(jwtService.issue(user.getId()));
+        return response;
     }
 
     @Transactional(readOnly = true)
